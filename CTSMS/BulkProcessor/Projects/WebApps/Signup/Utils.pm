@@ -286,15 +286,18 @@ sub datetime_ui_to_json {
     return undef if (not defined $ui_date or length($ui_date) == 0);
     return undef if (not defined $ui_time or length($ui_time) == 0);
     my $site = get_site();
+    # for the field calculation, which takes timestamps in the system time zone.
+    # the ui value of a user time zone field is a wall clock time of the site in both modes:
+    # converted by datetime_iso_to_ui with $convert_timezone, by ctsms (?tz=) without.
     my $parser = DateTime::Format::Strptime->new(
         pattern => _get_dt_datetimeformat($site),
         (defined $error_code ? (on_error => $error_code) : ()),
         strict => 1,
-        time_zone => (($convert_timezone and $is_user_timezone) ? get_input_timezone($site) : $system_timezone),
+        time_zone => ($is_user_timezone ? get_input_timezone($site) : $system_timezone),
     );
     my $dt = $parser->parse_datetime($ui_date . ' ' . $ui_time);
     if ($dt) {
-        if ($convert_timezone and $is_user_timezone) {
+        if ($is_user_timezone) {
             $dt->set_time_zone($system_timezone);
         }
         return ($dt->ymd . ' ' . zerofill($dt->hour,2) . ':' . zerofill($dt->minute,2));
