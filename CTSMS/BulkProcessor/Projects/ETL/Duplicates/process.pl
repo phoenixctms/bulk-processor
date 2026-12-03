@@ -130,6 +130,8 @@ sub init {
     my $result = load_config($configfile);
     init_log();
     eval {
+        # a job started by ctsms gets the JWT in the environment (not visible in the process list like -auth):
+        $auth = $ENV{CTSMS_JWT} if (not $auth and $ENV{CTSMS_JWT});
         if ($auth) {
             # the JWT replaces the username/password of the config (the probands of the user's site are processed):
             $ctsmsrestapi_username = get_username_from_jwt($auth);
