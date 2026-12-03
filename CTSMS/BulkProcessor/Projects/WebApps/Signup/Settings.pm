@@ -5,6 +5,7 @@ use strict;
 
 
 use Storable qw(dclone);
+use Digest::MD5 qw(md5_hex);
 
 use CTSMS::BulkProcessor::Globals qw(
     $working_path
@@ -180,6 +181,18 @@ sub _merge_settings {
     return dclone(\%merged);
 }
 
+# The settings are always fetched with the default site and language of settings.yml, never with the ones of the settings
+# saved in ctsms: settings saved there that make another site the default, or give it other credentials, cannot keep
+# Signup from fetching a correction.
+sub _get_file_default_restapi {
+    my $sites = ('HASH' eq ref $file_settings ? $file_settings->{ctsms_sites} : undef);
+    die("no ctsms_sites in settings.yml\n") unless 'HASH' eq ref $sites;
+    my ($site_name) = grep { 'HASH' eq ref $sites->{$_} and $sites->{$_}->{default}; } sort keys %$sites;
+    die("no default site in settings.yml\n") unless defined $site_name;
+    my $lang = $file_settings->{default_language_code} // $default_language_code;
+    return get_ctsms_site_lang_restapi($site_name,$lang,$sites);
+}
+
 sub update_settings {
 
     my ($data,$configfile) = @_;
@@ -212,7 +225,7 @@ sub refresh_ctsms_settings {
     my ($settings,$data);
     eval {
         $settings = CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::SignupSettings::get_signup_settings($signup_instance_name,
-            get_ctsms_site_lang_restapi($default_site,$default_language_code));
+            _get_file_default_restapi());
     };
     if ($@) {
         configurationwarn($source,'cannot be retrieved: ' . $@,getlogger(__PACKAGE__));
@@ -422,8 +435,8 @@ sub _update_settings {
 }
 
 sub get_ctsms_site_lang_restapi {
-    my ($site_name,$lang) = @_;
-    my $site = $ctsms_sites->{$site_name};
+    my ($site_name,$lang,$sites) = @_;
+    my $site = ($sites // $ctsms_sites)->{$site_name};
     my $login;
     if (ref $site eq 'HASH'
         and ref $site->{credentials} eq 'HASH'
@@ -431,11 +444,13 @@ sub get_ctsms_site_lang_restapi {
         and ref $site->{credentials}->{$lang} eq 'HASH') {
         $login = $site->{credentials}->{$lang};
     }
-    return get_ctsms_restapi($site_name . '_' . $lang,
-        (ref $site eq 'HASH' ? $site->{uri} : undef),
+    my @args = ((ref $site eq 'HASH' ? $site->{uri} : undef),
         ($login ? $login->{username} : undef),
         ($login ? $login->{password} : undef),
         (ref $site eq 'HASH' ? $site->{realm} : undef));
+    # one client per credentials: the settings saved in ctsms can change them while the app runs (refresh_ctsms_settings),
+    # and a client keeps the credentials it was set up with
+    return get_ctsms_restapi($site_name . '_' . $lang . '_' . md5_hex(join("\0", map { $_ // ''; } @args)),@args);
 }
 
 sub _prepare_working_paths {
