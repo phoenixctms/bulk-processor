@@ -152,7 +152,8 @@ our $input_field_integer_text = 1;
 our $input_field_file_size_limit = undef;
 
 # The settings of this signup instance saved in ctsms (site module, signup settings tab) are laid over this settings.yml:
-# a top-level key replaces the file's, and under ctsms_sites each site replaces that site of the file. The signup instance
+# a top-level key replaces the file's, and under ctsms_sites a key of a site replaces that key of the same site of the
+# file (a site not in the file is taken as it is), e.g. only the default flags of two sites. The signup instance
 # is named by signup_instance_name (settings.yml; empty: no settings are fetched). The settings are fetched (with the
 # REST API user of config.cfg, or the default site of this file, see _get_settings_restapi) when the app starts, then
 # every ctsms_settings_refresh_secs seconds (settings.yml; 0: not fetched), and applied when their version changed.
@@ -170,7 +171,18 @@ sub _merge_settings {
     if ('HASH' eq ref $ctsms) {
         foreach my $key (keys %$ctsms) {
             if ($key eq 'ctsms_sites' and 'HASH' eq ref $ctsms->{$key} and 'HASH' eq ref $merged{$key}) {
-                $merged{$key} = { %{$merged{$key}}, %{$ctsms->{$key}} };
+                # per site: the keys of a saved site replace those of the same site of the file (e.g. only its default
+                # flag), a site that is not in the file is taken as it is
+                my %sites = %{$merged{$key}};
+                foreach my $site_name (keys %{$ctsms->{$key}}) {
+                    my $site = $ctsms->{$key}->{$site_name};
+                    if ('HASH' eq ref $site and 'HASH' eq ref $sites{$site_name}) {
+                        $sites{$site_name} = { %{$sites{$site_name}}, %$site };
+                    } else {
+                        $sites{$site_name} = $site;
+                    }
+                }
+                $merged{$key} = \%sites;
             } else {
                 $merged{$key} = $ctsms->{$key};
             }
