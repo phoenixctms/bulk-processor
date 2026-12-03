@@ -159,6 +159,53 @@ our $input_field_file_size_limit = undef;
 # every ctsms_settings_refresh_secs seconds (settings.yml; 0: not fetched), and applied when their version changed.
 our $signup_instance_name = undef;
 our $ctsms_settings_refresh_secs = 300;
+
+# the settings applied by _update_settings: each application starts from their defaults (so a setting removed from
+# the saved ctsms settings goes back to the file's value or the default), and a failed one goes back to the settings
+# in use without asking ctsms again
+my @setting_refs = (
+    \$dancer_environment,
+    \$proband_create_interval_limit,
+    \$phone_number_prefix_preset,
+    \$email_notify_preset,
+    \$phone_notify_preset,
+    \$proband_agreed_preset,
+    \$default_language_code,
+    \$system_timezone,
+    \$default_timezone,
+    \$default_date_format,
+    \$default_decimal_separator,
+    \$address_show_province,
+    \$address_show_country,
+    \$address_country,
+    \$address_province,
+    \$language_menu,
+    \$ctsms_base_uri,
+    \$google_site_verification,
+    \$favicon,
+    \$rest_api_jwt_reissue_on_ajax,
+    \$input_field_integer_text,
+    \$input_field_file_size_limit,
+    \$ctsms_settings_refresh_secs,
+    \$ctsms_sites,
+    \$default_site,
+);
+
+sub _get_settings_state {
+    return [ map { my $value = $$_; ref $value ? dclone($value) : $value; } @setting_refs ];
+}
+
+sub _set_settings_state {
+    my ($state) = @_;
+    for (my $i = 0; $i < scalar @setting_refs; $i++) {
+        my $value = $state->[$i];
+        ${$setting_refs[$i]} = (ref $value ? dclone($value) : $value);
+    }
+}
+
+my $settings_defaults = _get_settings_state();
+# the language of the fetch login when settings.yml has none (not changed by the saved ctsms settings)
+my $default_language_code_default = $default_language_code;
 my $file_settings = undef; # the settings.yml data, unchanged
 my $file_settings_source = undef;
 my $ctsms_settings = undef; # the data of the saved signup settings
@@ -205,7 +252,7 @@ sub _get_settings_restapi {
     die("no ctsms_sites in settings.yml\n") unless 'HASH' eq ref $sites;
     my ($site_name) = grep { 'HASH' eq ref $sites->{$_} and $sites->{$_}->{default}; } sort keys %$sites;
     die("no default site in settings.yml\n") unless defined $site_name;
-    my $lang = $file_settings->{default_language_code} // $default_language_code;
+    my $lang = $file_settings->{default_language_code} // $default_language_code_default;
     return get_ctsms_site_lang_restapi($site_name,$lang,$sites);
 }
 
@@ -216,6 +263,8 @@ sub update_settings {
     if (defined $data) {
         $file_settings = dclone($data);
         $file_settings_source = $configfile;
+        # from the file only: the saved ctsms settings cannot rename the signup instance
+        $signup_instance_name = $data->{signup_instance_name};
         return _update_settings(_merge_settings($file_settings,$ctsms_settings),$configfile);
     }
     return 0;
@@ -260,15 +309,14 @@ sub refresh_ctsms_settings {
         return 0;
     }
     my $result = 0;
+    my $in_use = _get_settings_state();
     eval {
         $result = _update_settings(_merge_settings($file_settings,$data),$source);
     };
     if ($@ or not $result) {
         configurationwarn($source,'version ' . (defined $version ? $version : '-') . ' not applied: ' . ($@ ? $@ : 'invalid settings'),getlogger(__PACKAGE__));
-        # back to the settings in use:
-        eval {
-            _update_settings(_merge_settings($file_settings,$ctsms_settings),$file_settings_source);
-        };
+        # back to the settings in use (as they were applied, no REST lookups again):
+        _set_settings_state($in_use);
         $ctsms_settings_version = $version;
         return 0;
     }
@@ -284,6 +332,8 @@ sub _update_settings {
     my ($data,$configfile) = @_;
 
     if (defined $data) {
+
+        _set_settings_state($settings_defaults);
 
         my $result = 1;
 
@@ -315,7 +365,6 @@ sub _update_settings {
         $input_field_integer_text = stringtobool($data->{input_field_integer_text}) if exists $data->{input_field_integer_text};
         $input_field_file_size_limit = $data->{input_field_file_size_limit} if exists $data->{input_field_file_size_limit};
         $ctsms_settings_refresh_secs = $data->{ctsms_settings_refresh_secs} if exists $data->{ctsms_settings_refresh_secs};
-        $signup_instance_name = $data->{signup_instance_name} if (exists $data->{signup_instance_name} and not defined $signup_instance_name);
 
         $ctsms_sites = $data->{ctsms_sites} if exists $data->{ctsms_sites};
         $default_site = undef;
@@ -467,7 +516,7 @@ sub get_ctsms_site_lang_restapi {
         (ref $site eq 'HASH' ? $site->{realm} : undef));
     # one client per credentials: the settings saved in ctsms can change them while the app runs (refresh_ctsms_settings),
     # and a client keeps the credentials it was set up with
-    return get_ctsms_restapi($site_name . '_' . $lang . '_' . md5_hex(join("\0", map { $_ // ''; } @args)),@args);
+    return get_ctsms_restapi($site_name . '_' . $lang . '_' . md5_hex(join("\0", map { defined $_ ? '1' . $_ : '0'; } @args)),@args);
 }
 
 sub _prepare_working_paths {
