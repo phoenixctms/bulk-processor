@@ -140,8 +140,7 @@ sub init {
     # the signup settings saved in ctsms, on top of settings.yml, then checked again with the requests:
     CTSMS::BulkProcessor::Projects::WebApps::Signup::Settings::refresh_ctsms_settings(1) if $result;
     Dancer::hook(before => sub {
-        my $request = Dancer::request();
-        CTSMS::BulkProcessor::Projects::WebApps::Signup::Settings::refresh_ctsms_settings(0,($request ? $request->env->{SERVER_NAME} : undef));
+        CTSMS::BulkProcessor::Projects::WebApps::Signup::Settings::refresh_ctsms_settings();
     });
     Dancer::set('environment',$dancer_environment);
 
