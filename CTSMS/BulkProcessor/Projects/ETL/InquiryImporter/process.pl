@@ -126,6 +126,8 @@ sub init {
     #support jwt via args for jobs:
     init_log();
     eval {
+        # a job started by ctsms gets the JWT in the environment (not visible in the process list like -auth):
+        $auth = $ENV{CTSMS_JWT} if (not $auth and $ENV{CTSMS_JWT});
         if ($auth) {
             $ctsmsrestapi_username = get_username_from_jwt($auth);
             my $api = get_ctsms_restapi();
