@@ -151,10 +151,10 @@ our $input_field_integer_text = 1;
 # Default: undef, no lower limit here.
 our $input_field_file_size_limit = undef;
 
-# The settings of this signup instance saved in ctsms (site module, signup settings tab) are laid over this settings.yml:
-# only the sites (ctsms_sites), a key of a site replaces that key of the same site of the file (a site not in the file
-# is taken as it is), e.g. only the default flags of two sites. Other keys saved there are ignored: the other settings
-# (addresses, time zone, presets, ctsms_settings_refresh_secs) come from this file only. The signup instance
+# The settings of this signup instance saved in ctsms (site module, signup settings tab) are sites, by their key in
+# ctsms_sites (without ctsms_sites), laid over the sites of this settings.yml: a key of a site replaces that key of the
+# same site of the file (a site not in the file is taken as it is), e.g. only the default flags of two sites. The other
+# settings (addresses, time zone, presets, ctsms_settings_refresh_secs) come from this file only. The signup instance
 # is named by signup_instance_name (settings.yml; empty: no settings are fetched). The settings are fetched (with the
 # REST API user of config.cfg, or the default site of this file, see _get_settings_restapi) when the app starts, then
 # every ctsms_settings_refresh_secs seconds (settings.yml; 0: not fetched), and applied when their version changed.
@@ -217,26 +217,19 @@ my $ctsms_settings_failure = undef; # the version and the message of the last fa
 sub _merge_settings {
     my ($file,$ctsms) = @_;
     my %merged = ('HASH' eq ref $file ? %$file : ());
-    # only ctsms_sites is taken from the saved settings (ctsms refuses other keys; ones saved before are ignored)
-    if ('HASH' eq ref $ctsms) {
-        foreach my $key (grep { $_ eq 'ctsms_sites'; } keys %$ctsms) {
-            if ('HASH' eq ref $ctsms->{$key} and 'HASH' eq ref $merged{$key}) {
-                # per site: the keys of a saved site replace those of the same site of the file (e.g. only its default
-                # flag), a site that is not in the file is taken as it is
-                my %sites = %{$merged{$key}};
-                foreach my $site_name (keys %{$ctsms->{$key}}) {
-                    my $site = $ctsms->{$key}->{$site_name};
-                    if ('HASH' eq ref $site and 'HASH' eq ref $sites{$site_name}) {
-                        $sites{$site_name} = { %{$sites{$site_name}}, %$site };
-                    } else {
-                        $sites{$site_name} = $site;
-                    }
-                }
-                $merged{$key} = \%sites;
+    # the saved settings are sites: the keys of a saved site replace those of the same site of the file (e.g. only its
+    # default flag), a site that is not in the file is taken as it is
+    if ('HASH' eq ref $ctsms and scalar keys %$ctsms) {
+        my %sites = ('HASH' eq ref $merged{ctsms_sites} ? %{$merged{ctsms_sites}} : ());
+        foreach my $site_name (keys %$ctsms) {
+            my $site = $ctsms->{$site_name};
+            if ('HASH' eq ref $site and 'HASH' eq ref $sites{$site_name}) {
+                $sites{$site_name} = { %{$sites{$site_name}}, %$site };
             } else {
-                $merged{$key} = $ctsms->{$key};
+                $sites{$site_name} = $site;
             }
         }
+        $merged{ctsms_sites} = \%sites;
     }
     # the settings are changed while they are applied (e.g. a site's department name key becomes the department):
     return dclone(\%merged);
@@ -304,7 +297,7 @@ sub refresh_ctsms_settings {
     return 0 if ((defined $version ? $version : -1) == (defined $ctsms_settings_version ? $ctsms_settings_version : -1));
     eval {
         $data = (defined $settings ? parse_yaml_text($settings->{settings},$source) : undef);
-        die("not a mapping of settings\n") if (defined $data and 'HASH' ne ref $data);
+        die("not a mapping of sites\n") if (defined $data and 'HASH' ne ref $data);
     };
     if ($@) {
         configurationwarn($source,'version ' . $version . ' not applied: ' . $@,getlogger(__PACKAGE__));
