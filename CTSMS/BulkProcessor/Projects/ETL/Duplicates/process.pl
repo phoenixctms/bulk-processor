@@ -121,10 +121,13 @@ sub init {
         "jid=i" => \$job_id,
     );
 
-    # one run at a time (the working directory is shared): a job waits for a run in progress (the weekly
-    # jobs of all sites start at the same time), a command line run gives up
-    unless (flock DATA, LOCK_EX | ($job_id ? 0 : LOCK_NB)) { # not tested on windows yet
-        scripterror(getscriptpath() . ' already running',getlogger(getscriptpath()));
+    # a job (-jid) runs in a working directory of its own (config.job.cfg sets no working_path, so each run gets a
+    # temporary one), so the jobs of several sites run at the same time; a command line run shares the configured
+    # working directory and gives up while another one runs
+    if (not $job_id) {
+        unless (flock DATA, LOCK_EX | LOCK_NB) { # not tested on windows yet
+            scripterror(getscriptpath() . ' already running',getlogger(getscriptpath()));
+        }
     }
 
     my $result = load_config($configfile);
