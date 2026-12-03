@@ -13,8 +13,9 @@
 <meta name="viewport" content="user-scalable=no, width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="description" content="[% l('meta_description') %]">
-<link rel="alternate" href="[% request.uri_base %]/?lang=en" hreflang="en" />
-<link rel="alternate" href="[% request.uri_base %]/?lang=de" hreflang="de" />
+[% FOREACH lang_option = lang_options %]
+<link rel="alternate" href="[% request.uri_base %]/?lang=[% lang_option.lang %]" hreflang="[% lang_option.lang %]" />
+[% END %]
 [% IF favicon %]
 <link rel="shortcut icon" href="[% request.uri_base %]/[% favicon %]" type="[% favicon.match('\.ico$') ? 'image/x-icon' : 'image/svg+xml' %]">
 [% END %]

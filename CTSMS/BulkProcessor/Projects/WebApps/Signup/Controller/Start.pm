@@ -12,6 +12,7 @@ use CTSMS::BulkProcessor::Projects::WebApps::Signup::Utils qw(
     get_navigation_options
     get_template
     get_error
+    get_lang
 );
 
 use CTSMS::BulkProcessor::Projects::WebApps::Signup::Settings qw(
@@ -44,9 +45,11 @@ Dancer::get('/',sub {
 });
 
 Dancer::post('/',sub {
-    #using forward will not preserve session data set on the forwarding rule. ?
+    # save_site starts a new session (clear_session). The forwarded request reads the session cookie of this request
+    # again, i.e. the old session, and would lose the language of the new one: it gets the language as parameter.
+    my $lang = get_lang();
     CTSMS::BulkProcessor::Projects::WebApps::Signup::Controller::Proband::save_site();
-    return Dancer::forward('/proband', undef, { method => 'GET' });
+    return Dancer::forward('/proband', { lang => $lang }, { method => 'GET' });
 });
 
 
