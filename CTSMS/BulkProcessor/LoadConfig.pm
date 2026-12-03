@@ -4,6 +4,7 @@ use strict;
 ## no critic
 
 use Cwd qw();
+use File::Spec qw();
 
 use CTSMS::BulkProcessor::Globals qw(
     $system_name
@@ -196,7 +197,87 @@ sub _parse_config {
     } else {
         $data = _parse_simple_config($file,$configparser_args);
     }
+    # YAML values are characters, simple config values bytes:
+    return _resolve_secrets($data,$file,(defined $configtype and ($configtype == $YAML_CONFIG_TYPE or $configtype == $ANY_CONFIG_TYPE)));
+}
+
+# Secrets (passwords, API keys) kept out of the config files, as in ctsms (SecretStore): a value "secret:<name>"
+# is replaced by the content of the file <name> below the directory given by the CTSMS_SECRETS environment
+# variable (the same files ctsms reads), with one trailing line break dropped. A secret file must be a regular
+# file that others cannot read or write, in a directory others cannot write (not checked on Windows).
+# A missing or refused secret is a configuration error.
+
+our $SECRET_REFERENCE_PREFIX = 'secret:';
+my $secrets_path_variable = 'CTSMS_SECRETS';
+my $secret_name_segment_pattern = qr/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+
+sub _resolve_secrets {
+    my ($data,$file,$decode) = @_;
+    my $ref = ref $data;
+    if ('HASH' eq $ref) {
+        foreach my $key (keys %$data) {
+            $data->{$key} = _resolve_secrets($data->{$key},$file,$decode);
+        }
+    } elsif ('ARRAY' eq $ref) {
+        for (my $i = 0; $i < scalar @$data; $i++) {
+            $data->[$i] = _resolve_secrets($data->[$i],$file,$decode);
+        }
+    } elsif (not $ref and defined $data and index($data,$SECRET_REFERENCE_PREFIX) == 0) {
+        return _get_secret(substr($data,length($SECRET_REFERENCE_PREFIX)),$file,$decode);
+    }
     return $data;
+}
+
+sub _get_secret {
+    my ($name,$file,$decode) = @_;
+    my @segments = split(/\//,$name,-1);
+    if (length($name) == 0 or grep { $_ !~ $secret_name_segment_pattern; } @segments) {
+        configurationerror($file,"invalid secret name '$name': letters, digits, _ . - separated by /, no leading dot",getlogger(__PACKAGE__));
+    }
+    my $directory = $ENV{$secrets_path_variable};
+    $directory = trim($directory) if defined $directory;
+    if (not defined $directory or length($directory) == 0) {
+        configurationerror($file,"secret '$name' referenced, but $secrets_path_variable is not set",getlogger(__PACKAGE__));
+    }
+    if (not File::Spec->file_name_is_absolute($directory)) {
+        configurationerror($file,"$secrets_path_variable must be an absolute path: $directory",getlogger(__PACKAGE__));
+    }
+    if (not -d $directory) {
+        configurationerror($file,"secrets directory $directory does not exist",getlogger(__PACKAGE__));
+    }
+    my $secret_file = File::Spec->catfile($directory,@segments);
+    if (not $is_windows) {
+        my $directory_mode = (stat($directory))[2];
+        if ($directory_mode & 002) {
+            configurationerror($file,"secrets directory $directory is writable by others",getlogger(__PACKAGE__));
+        }
+    }
+    if (not -e $secret_file and not -l $secret_file) {
+        configurationerror($file,"secret '$name' not found in $directory",getlogger(__PACKAGE__));
+    }
+    if (-l $secret_file or not -f _) {
+        configurationerror($file,"secret $secret_file is not a regular file",getlogger(__PACKAGE__));
+    }
+    if (not $is_windows) {
+        my $mode = (lstat($secret_file))[2];
+        if ($mode & 006) {
+            configurationerror($file,"secret $secret_file is readable or writable by others (chmod o-rw)",getlogger(__PACKAGE__));
+        }
+    }
+    local *SF;
+    if (not open(SF, '<:raw', $secret_file)) {
+        configurationerror($file,"cannot read secret $secret_file: $!",getlogger(__PACKAGE__));
+    }
+    local $/ = undef;
+    my $value = <SF>;
+    close(SF);
+    $value //= '';
+    $value =~ s/\015?\012\z//;
+    if ($decode) {
+        require Encode;
+        $value = Encode::decode('UTF-8',$value);
+    }
+    return $value;
 }
 
 sub split_tuple {
