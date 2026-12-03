@@ -23,6 +23,7 @@ use CTSMS::BulkProcessor::Globals qw(
 );
 use CTSMS::BulkProcessor::Projects::WebApps::Signup::Settings qw(
     get_ctsms_site_lang_restapi
+    get_ctsms_site_lang
     $ctsms_sites
     $default_site
     $decimal_point
@@ -459,20 +460,31 @@ sub get_lang {
     #}
 }
 
+my %native_lang_labels = (); # language tag -> lang_label of its .po file (the language's name in that language)
+
+sub _get_native_lang_label {
+    my $lang_tag = shift;
+    unless (exists $native_lang_labels{$lang_tag}) {
+        my $label;
+        eval {
+            # a handle of that language, not the request's one (Dancer::Plugin::I18N::languages would switch the
+            # language of the request)
+            my $handle = Dancer::Plugin::I18N::I18N->get_handle($lang_tag);
+            $label = $handle->maketext('lang_label') if ($handle and $handle->language_tag eq $lang_tag);
+        };
+        $native_lang_labels{$lang_tag} = ((defined $label and length($label) and $label ne 'lang_label') ? $label : undef);
+    }
+    return $native_lang_labels{$lang_tag};
+}
+
 sub _get_lang_options {
     my $installed_languages = Dancer::Plugin::I18N::installed_languages();
-    #use Data::Dumper;
-    #die(Dumper($installed_languages));
-    my $languages = Dancer::Plugin::I18N::languages();
     my @result = ();
     foreach my $lang_tag (sort keys %$installed_languages) {
-        #Dancer::Plugin::I18N::languages($lang_tag);
-        #my $lang = Dancer::Plugin::I18N::localize('lang');
-        #my $lang_label = Dancer::Plugin::I18N::localize('lang_label') || $installed_languages->{$lang_tag};
-        my $lang_label = $installed_languages->{$lang_tag};
+        # the language's own name (lang_label of its .po file), else the English one
+        my $lang_label = _get_native_lang_label($lang_tag) || $installed_languages->{$lang_tag};
         push(@result,{ lang => $lang_tag, lang_label => $lang_label });
     }
-    #Dancer::Plugin::I18N::languages($languages);
     return \@result;
 }
 
@@ -488,17 +500,18 @@ sub get_site_option {
     my $selected_site_name = get_site_name();
     $site_name //= $selected_site_name;
     my $site = $ctsms_sites->{$site_name};
+    my $site_lang = get_ctsms_site_lang($site_name,$lang);
 
     my $site_label = Dancer::Plugin::I18N::localize($site->{label}) || $site_name;
     my $description;
     $description = Dancer::Plugin::I18N::localize($site->{description}) if $site->{description};
     my $department = ((reftype($site->{department}) // '') eq 'HASH') ? $site->{department} : undef;
     my $department_name = ($department and (reftype($department->{name}) // '') eq 'HASH') ? $department->{name} : undef;
-    my $department_label = (($department_name and exists $department_name->{$lang}) ? $department_name->{$lang} : undef)
+    my $department_label = (($department_name and exists $department_name->{$site_lang}) ? $department_name->{$site_lang} : undef)
         || (($department and exists $department->{nameL10nKey}) ? $department->{nameL10nKey} : undef);
     my $trial_department = ((reftype($site->{trial_department}) // '') eq 'HASH') ? $site->{trial_department} : undef;
     my $trial_department_name = ($trial_department and (reftype($trial_department->{name}) // '') eq 'HASH') ? $trial_department->{name} : undef;
-    my $trial_department_label = (($trial_department_name and exists $trial_department_name->{$lang}) ? $trial_department_name->{$lang} : undef)
+    my $trial_department_label = (($trial_department_name and exists $trial_department_name->{$site_lang}) ? $trial_department_name->{$site_lang} : undef)
         || (($trial_department and exists $trial_department->{nameL10nKey}) ? $trial_department->{nameL10nKey} : undef);
     my $trial_count;
     eval {
