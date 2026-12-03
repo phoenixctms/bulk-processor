@@ -9,6 +9,7 @@ use Digest::MD5 qw(md5_hex);
 
 use CTSMS::BulkProcessor::Globals qw(
     $working_path
+    $ctsmsrestapi_username
     $enablemultithreading
     $cpucount
     create_path
@@ -154,8 +155,8 @@ our $input_field_file_size_limit = undef;
 # a top-level key replaces the file's, and under ctsms_sites each site replaces that site of the file. The signup instance
 # is named by signup_instance_name (settings.yml), by default the server name of the requests (the Apache ServerName,
 # with UseCanonicalName On not taken from the client's Host header), fixed for the process at its first request. The
-# settings are fetched with the credentials of the default site in the default language (which stay in this file) when
-# the app starts (with a signup_instance_name) or at the first request, then every ctsms_settings_refresh_secs seconds
+# settings are fetched (with the REST API user of config.cfg, or the default site of this file, see
+# _get_settings_restapi) when the app starts (with a signup_instance_name) or at the first request, then every ctsms_settings_refresh_secs seconds
 # (settings.yml; 0: not fetched), and applied when their version changed.
 our $signup_instance_name = undef;
 our $ctsms_settings_refresh_secs = 300;
@@ -181,10 +182,15 @@ sub _merge_settings {
     return dclone(\%merged);
 }
 
-# The settings are always fetched with the default site and language of settings.yml, never with the ones of the settings
-# saved in ctsms: settings saved there that make another site the default, or give it other credentials, cannot keep
-# Signup from fetching a correction.
-sub _get_file_default_restapi {
+# The settings are fetched with the REST API user of config.cfg (ctsmsrestapi_username/ctsmsrestapi_password; it needs
+# the permission of DepartmentService.getSignupInstanceByName, e.g. the PROBAND_SIGNUP profile), or if none is set, with
+# the default site and language of settings.yml. Never with the credentials of the settings saved in ctsms: settings
+# saved there that make another site the default, or give it other credentials, cannot keep Signup from fetching a
+# correction.
+sub _get_settings_restapi {
+    if (defined $ctsmsrestapi_username and length($ctsmsrestapi_username) > 0) {
+        return get_ctsms_restapi('signup_settings');
+    }
     my $sites = ('HASH' eq ref $file_settings ? $file_settings->{ctsms_sites} : undef);
     die("no ctsms_sites in settings.yml\n") unless 'HASH' eq ref $sites;
     my ($site_name) = grep { 'HASH' eq ref $sites->{$_} and $sites->{$_}->{default}; } sort keys %$sites;
@@ -225,7 +231,7 @@ sub refresh_ctsms_settings {
     my ($settings,$data);
     eval {
         $settings = CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::SignupSettings::get_signup_settings($signup_instance_name,
-            _get_file_default_restapi());
+            _get_settings_restapi());
     };
     if ($@) {
         configurationwarn($source,'cannot be retrieved: ' . $@,getlogger(__PACKAGE__));
