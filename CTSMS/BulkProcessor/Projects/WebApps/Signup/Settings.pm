@@ -153,11 +153,9 @@ our $input_field_file_size_limit = undef;
 
 # The settings of this signup instance saved in ctsms (site module, signup settings tab) are laid over this settings.yml:
 # a top-level key replaces the file's, and under ctsms_sites each site replaces that site of the file. The signup instance
-# is named by signup_instance_name (settings.yml), by default the server name of the requests (the Apache ServerName,
-# with UseCanonicalName On not taken from the client's Host header), fixed for the process at its first request. The
-# settings are fetched (with the REST API user of config.cfg, or the default site of this file, see
-# _get_settings_restapi) when the app starts (with a signup_instance_name) or at the first request, then every ctsms_settings_refresh_secs seconds
-# (settings.yml; 0: not fetched), and applied when their version changed.
+# is named by signup_instance_name (settings.yml; empty: no settings are fetched). The settings are fetched (with the
+# REST API user of config.cfg, or the default site of this file, see _get_settings_restapi) when the app starts, then
+# every ctsms_settings_refresh_secs seconds (settings.yml; 0: not fetched), and applied when their version changed.
 our $signup_instance_name = undef;
 our $ctsms_settings_refresh_secs = 300;
 my $file_settings = undef; # the settings.yml data, unchanged
@@ -214,14 +212,15 @@ sub update_settings {
 
 # Fetches the signup settings saved in ctsms (when due, or always with $force) and applies them if they changed.
 # A failure (ctsms not reachable, invalid settings) is logged and the settings in use are kept. Returns 1 if applied.
+my $signup_instance_name_missing_logged = 0;
+
 sub refresh_ctsms_settings {
 
-    my ($force,$server_name) = @_;
+    my ($force) = @_;
     return 0 unless defined $file_settings;
     unless (defined $signup_instance_name and length($signup_instance_name) > 0) {
-        return 0 unless (defined $server_name and length($server_name) > 0);
-        $signup_instance_name = $server_name;
-        $force = 1;
+        configurationinfo('no signup_instance_name: no signup settings are fetched from ctsms',getlogger(__PACKAGE__)) unless $signup_instance_name_missing_logged++;
+        return 0;
     }
     return 0 unless $ctsms_settings_refresh_secs;
     my $now = time();
