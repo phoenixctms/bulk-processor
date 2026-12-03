@@ -42,6 +42,7 @@ require Exporter;
 our @ISA = qw(Exporter);
 our @EXPORT_OK = qw(
     load_config
+    parse_yaml_text
     parse_regexp
     split_tuple
     $SIMPLE_CONFIG_TYPE
@@ -370,6 +371,23 @@ sub _parse_simple_config {
     }
 
     return $config;
+
+}
+
+# A YAML text from elsewhere than a config file (e.g. the signup settings saved in ctsms), with its secret:<name>
+# values resolved. Plain data only: no code (YAML::UseCode, set above for the config files) and no blessed objects,
+# as the text is not under the control of the host the app runs on. Dies if it is invalid.
+sub parse_yaml_text {
+
+    my ($text,$source) = @_;
+    my $data;
+    {
+        local $YAML::UseCode = 0;
+        local $YAML::LoadCode = 0;
+        local $YAML::LoadBlessed = 0;
+        $data = YAML::Load($text);
+    }
+    return _resolve_secrets($data,$source,1);
 
 }
 

@@ -137,6 +137,12 @@ sub init {
     my $result = load_config($configfile);
     init_log();
     $result &= load_config($settingsfile,\&update_settings,$YAML_CONFIG_TYPE);
+    # the signup settings saved in ctsms, on top of settings.yml, then checked again with the requests:
+    CTSMS::BulkProcessor::Projects::WebApps::Signup::Settings::refresh_ctsms_settings(1) if $result;
+    Dancer::hook(before => sub {
+        my $request = Dancer::request();
+        CTSMS::BulkProcessor::Projects::WebApps::Signup::Settings::refresh_ctsms_settings(0,($request ? $request->env->{SERVER_NAME} : undef));
+    });
     Dancer::set('environment',$dancer_environment);
 
     Dancer::set('confdir', Cwd::abs_path(File::Basename::dirname(__FILE__)));

@@ -27,6 +27,7 @@ use CTSMS::BulkProcessor::LogError qw(
 
 use CTSMS::BulkProcessor::LoadConfig qw(
     split_tuple
+    parse_yaml_text
     parse_regexp
 );
 
@@ -41,11 +42,13 @@ use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::Cont
 use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::AddressType qw();
 use CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Trial qw();
 use CTSMS::BulkProcessor::RestRequests::ctsms::massmail::MassMailService::MassMail qw();
+use CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::SignupSettings qw();
 
 require Exporter;
 our @ISA = qw(Exporter);
 our @EXPORT_OK = qw(
     update_settings
+    refresh_ctsms_settings
     get_ctsms_site_lang_restapi
 
     $defaultsettings
@@ -146,7 +149,107 @@ our $input_field_integer_text = 1;
 # Default: undef, no lower limit here.
 our $input_field_file_size_limit = undef;
 
+# The settings of this signup instance saved in ctsms (site module, signup settings tab) are laid over this settings.yml:
+# a top-level key replaces the file's, and under ctsms_sites each site replaces that site of the file. The signup instance
+# is named by signup_instance_name (settings.yml), by default the server name of the requests (the Apache ServerName,
+# with UseCanonicalName On not taken from the client's Host header), fixed for the process at its first request. The
+# settings are fetched with the credentials of the default site in the default language (which stay in this file) when
+# the app starts (with a signup_instance_name) or at the first request, then every ctsms_settings_refresh_secs seconds
+# (settings.yml; 0: not fetched), and applied when their version changed.
+our $signup_instance_name = undef;
+our $ctsms_settings_refresh_secs = 300;
+my $file_settings = undef; # the settings.yml data, unchanged
+my $file_settings_source = undef;
+my $ctsms_settings = undef; # the data of the saved signup settings
+my $ctsms_settings_version = undef;
+my $ctsms_settings_checked = undef;
+
+sub _merge_settings {
+    my ($file,$ctsms) = @_;
+    my %merged = ('HASH' eq ref $file ? %$file : ());
+    if ('HASH' eq ref $ctsms) {
+        foreach my $key (keys %$ctsms) {
+            if ($key eq 'ctsms_sites' and 'HASH' eq ref $ctsms->{$key} and 'HASH' eq ref $merged{$key}) {
+                $merged{$key} = { %{$merged{$key}}, %{$ctsms->{$key}} };
+            } else {
+                $merged{$key} = $ctsms->{$key};
+            }
+        }
+    }
+    # the settings are changed while they are applied (e.g. a site's department name key becomes the department):
+    return dclone(\%merged);
+}
+
 sub update_settings {
+
+    my ($data,$configfile) = @_;
+
+    if (defined $data) {
+        $file_settings = dclone($data);
+        $file_settings_source = $configfile;
+        return _update_settings(_merge_settings($file_settings,$ctsms_settings),$configfile);
+    }
+    return 0;
+
+}
+
+# Fetches the signup settings saved in ctsms (when due, or always with $force) and applies them if they changed.
+# A failure (ctsms not reachable, invalid settings) is logged and the settings in use are kept. Returns 1 if applied.
+sub refresh_ctsms_settings {
+
+    my ($force,$server_name) = @_;
+    return 0 unless defined $file_settings;
+    unless (defined $signup_instance_name and length($signup_instance_name) > 0) {
+        return 0 unless (defined $server_name and length($server_name) > 0);
+        $signup_instance_name = $server_name;
+        $force = 1;
+    }
+    return 0 unless $ctsms_settings_refresh_secs;
+    my $now = time();
+    return 0 if (not $force and defined $ctsms_settings_checked and $now - $ctsms_settings_checked < $ctsms_settings_refresh_secs);
+    $ctsms_settings_checked = $now;
+    my $source = 'ctsms signup settings ' . $signup_instance_name;
+    my ($settings,$data);
+    eval {
+        $settings = CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::SignupSettings::get_signup_settings($signup_instance_name,
+            get_ctsms_site_lang_restapi($default_site,$default_language_code));
+    };
+    if ($@) {
+        configurationwarn($source,'cannot be retrieved: ' . $@,getlogger(__PACKAGE__));
+        return 0;
+    }
+    my $version = (defined $settings ? $settings->{version} : undef);
+    return 0 if ((defined $version ? $version : -1) == (defined $ctsms_settings_version ? $ctsms_settings_version : -1));
+    eval {
+        $data = (defined $settings ? parse_yaml_text($settings->{settings},$source) : undef);
+        die("not a mapping of settings\n") if (defined $data and 'HASH' ne ref $data);
+    };
+    if ($@) {
+        configurationwarn($source,'version ' . $version . ' not applied: ' . $@,getlogger(__PACKAGE__));
+        $ctsms_settings_version = $version; # not tried again until they change
+        return 0;
+    }
+    my $result = 0;
+    eval {
+        $result = _update_settings(_merge_settings($file_settings,$data),$source);
+    };
+    if ($@ or not $result) {
+        configurationwarn($source,'version ' . (defined $version ? $version : '-') . ' not applied: ' . ($@ ? $@ : 'invalid settings'),getlogger(__PACKAGE__));
+        # back to the settings in use:
+        eval {
+            _update_settings(_merge_settings($file_settings,$ctsms_settings),$file_settings_source);
+        };
+        $ctsms_settings_version = $version;
+        return 0;
+    }
+    $ctsms_settings = $data;
+    $ctsms_settings_version = $version;
+    configurationinfo($source . ' version ' . (defined $version ? $version : '-') . ' applied',getlogger(__PACKAGE__));
+    return 1;
+
+}
+
+sub _update_settings {
 
     my ($data,$configfile) = @_;
 
@@ -181,6 +284,8 @@ sub update_settings {
         $rest_api_jwt_reissue_on_ajax = stringtobool($data->{rest_api_jwt_reissue_on_ajax}) if exists $data->{rest_api_jwt_reissue_on_ajax};
         $input_field_integer_text = stringtobool($data->{input_field_integer_text}) if exists $data->{input_field_integer_text};
         $input_field_file_size_limit = $data->{input_field_file_size_limit} if exists $data->{input_field_file_size_limit};
+        $ctsms_settings_refresh_secs = $data->{ctsms_settings_refresh_secs} if exists $data->{ctsms_settings_refresh_secs};
+        $signup_instance_name = $data->{signup_instance_name} if (exists $data->{signup_instance_name} and not defined $signup_instance_name);
 
         $ctsms_sites = $data->{ctsms_sites} if exists $data->{ctsms_sites};
         $default_site = undef;
