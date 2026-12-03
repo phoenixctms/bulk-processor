@@ -5,6 +5,7 @@ use strict;
 
 use Cwd qw();
 use File::Spec qw();
+use Scalar::Util qw(refaddr);
 
 use CTSMS::BulkProcessor::Globals qw(
     $system_name
@@ -212,15 +213,20 @@ my $secrets_path_variable = 'CTSMS_SECRETS';
 my $secret_name_segment_pattern = qr/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 
 sub _resolve_secrets {
-    my ($data,$file,$decode) = @_;
+    my ($data,$file,$decode,$visited) = @_;
+    # YAML aliases can share a mapping or point back to an enclosing one: each hash or array is resolved once
+    $visited //= {};
     my $ref = ref $data;
+    if ('HASH' eq $ref or 'ARRAY' eq $ref) {
+        return $data if $visited->{refaddr($data)}++;
+    }
     if ('HASH' eq $ref) {
         foreach my $key (keys %$data) {
-            $data->{$key} = _resolve_secrets($data->{$key},$file,$decode);
+            $data->{$key} = _resolve_secrets($data->{$key},$file,$decode,$visited);
         }
     } elsif ('ARRAY' eq $ref) {
         for (my $i = 0; $i < scalar @$data; $i++) {
-            $data->[$i] = _resolve_secrets($data->[$i],$file,$decode);
+            $data->[$i] = _resolve_secrets($data->[$i],$file,$decode,$visited);
         }
     } elsif (not $ref and defined $data and index($data,$SECRET_REFERENCE_PREFIX) == 0) {
         return _get_secret(substr($data,length($SECRET_REFERENCE_PREFIX)),$file,$decode);
@@ -252,6 +258,19 @@ sub _get_secret {
             configurationerror($file,"secrets directory $directory is writable by others",getlogger(__PACKAGE__));
         }
     }
+    # the directories below the secrets directory (e.g. cron/): no symlinks (they could lead out of it), not writable by others
+    for (my $i = 0; $i < $#segments; $i++) {
+        my $sub_directory = File::Spec->catdir($directory,@segments[0..$i]);
+        if (-l $sub_directory) {
+            configurationerror($file,"secrets directory $sub_directory is a symlink",getlogger(__PACKAGE__));
+        }
+        if (not -d $sub_directory) {
+            configurationerror($file,"secret '$name' not found in $directory",getlogger(__PACKAGE__));
+        }
+        if (not $is_windows and ((stat($sub_directory))[2] & 002)) {
+            configurationerror($file,"secrets directory $sub_directory is writable by others",getlogger(__PACKAGE__));
+        }
+    }
     if (not -e $secret_file and not -l $secret_file) {
         configurationerror($file,"secret '$name' not found in $directory",getlogger(__PACKAGE__));
     }
@@ -269,9 +288,13 @@ sub _get_secret {
         configurationerror($file,"cannot read secret $secret_file: $!",getlogger(__PACKAGE__));
     }
     local $/ = undef;
+    # slurping an empty file gives '', undef is a read error:
     my $value = <SF>;
+    my $error = $!;
     close(SF);
-    $value //= '';
+    if (not defined $value) {
+        configurationerror($file,"cannot read secret $secret_file: $error",getlogger(__PACKAGE__));
+    }
     $value =~ s/\015?\012\z//;
     if ($decode) {
         require Encode;

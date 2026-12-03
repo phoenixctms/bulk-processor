@@ -99,8 +99,8 @@ push(@TASK_OPTS,$update_proband_task_opt);
 my $auth;
 
 if (init()) {
-    main();
-    exit(0);
+    # a failed run ends with a non-zero exit code (the job dispatcher reports it)
+    exit(main() ? 0 : 1);
 } else {
     exit(1);
 }
@@ -211,14 +211,28 @@ sub main {
             scriptwarn(join("\n\n",@messages),getlogger(getscriptpath()),1);
         }
     };
+    # e.g. the completion mail could not be archived: the run fails, after the final job status is posted
+    my $finish_error = $@;
+    $result = 0 if $finish_error;
     # keep errors catchable while posting the final status (the job output includes the completion log)
     $cli = 0 if $job;
 
-    eval {
-        update_job($result ? $OK_JOB_STATUS : $FAILED_JOB_STATUS);
-    };
-    if (my $err = $@) {
-        scriptwarn('update_job failed: ' . $err,getlogger(getscriptpath()));
+    # a finished run must not stay PROCESSING because of a transient error: a few attempts
+    my $status_error;
+    foreach my $attempt (1 .. 3) {
+        eval {
+            update_job($result ? $OK_JOB_STATUS : $FAILED_JOB_STATUS);
+        };
+        $status_error = $@;
+        last unless $status_error;
+        sleep(5 * $attempt) if $attempt < 3;
+    }
+    if ($status_error) {
+        $result = 0;
+        scriptwarn('update_job failed: ' . $status_error,getlogger(getscriptpath()));
+    }
+    if ($finish_error) {
+        scriptwarn('completion failed: ' . $finish_error,getlogger(getscriptpath()));
     }
 
     return $result;
