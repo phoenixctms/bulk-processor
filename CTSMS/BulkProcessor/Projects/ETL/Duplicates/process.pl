@@ -9,7 +9,16 @@ use lib Cwd::abs_path(File::Basename::dirname(__FILE__) . '/../../../../../');
 use Getopt::Long qw(GetOptions);
 use Fcntl qw(LOCK_EX LOCK_NB);
 
-use CTSMS::BulkProcessor::Globals qw();
+use CTSMS::BulkProcessor::Globals qw(
+    $ctsmsrestapi_username
+    $ctsmsrestapi_jwt_validity_secs
+);
+use CTSMS::BulkProcessor::ConnectorPool qw(
+    get_ctsms_restapi
+);
+use CTSMS::BulkProcessor::RestConnector qw(
+    get_username_from_jwt
+);
 use CTSMS::BulkProcessor::Projects::ETL::Duplicates::Settings qw(
     $output_path
     $skip_errors
@@ -18,6 +27,15 @@ use CTSMS::BulkProcessor::Projects::ETL::Duplicates::Settings qw(
     $force
     $dry
     check_dry
+);
+use CTSMS::BulkProcessor::Projects::ETL::Job qw(
+    $job_id
+    update_job
+);
+use CTSMS::BulkProcessor::RestRequests::ctsms::shared::JobService::Job qw(
+    $PROCESSING_JOB_STATUS
+    $FAILED_JOB_STATUS
+    $OK_JOB_STATUS
 );
 use CTSMS::BulkProcessor::Logging qw(
     init_log
@@ -34,6 +52,7 @@ use CTSMS::BulkProcessor::LogError qw (
     scripterror
     filewarn
     fileerror
+    $cli
 );
 use CTSMS::BulkProcessor::LoadConfig qw(
     load_config
@@ -58,9 +77,6 @@ use CTSMS::BulkProcessor::Projects::ETL::Duplicates::Process qw(
     update_proband
 );
 
-
-scripterror(getscriptpath() . ' already running',getlogger(getscriptpath())) unless flock DATA, LOCK_EX | LOCK_NB; # not tested on windows yet
-
 my @TASK_OPTS = ();
 
 my $tasks = [];
@@ -79,6 +95,8 @@ push(@TASK_OPTS,$create_duplicate_task_opt);
 
 my $update_proband_task_opt = 'update_proband';
 push(@TASK_OPTS,$update_proband_task_opt);
+
+my $auth;
 
 if (init()) {
     main();
@@ -99,11 +117,38 @@ sub init {
         "skip-errors" => \$skip_errors,
         "force" => \$force,
         "dry" => \$dry,
+        "auth=s" => \$auth, # a job started by ctsms (e.g. the weekly site job): the JWT of the site's cron user
+        "jid=i" => \$job_id,
     );
+
+    # one run at a time (the working directory is shared): a job waits for a run in progress (the weekly
+    # jobs of all sites start at the same time), a command line run gives up
+    unless (flock DATA, LOCK_EX | ($job_id ? 0 : LOCK_NB)) { # not tested on windows yet
+        scripterror(getscriptpath() . ' already running',getlogger(getscriptpath()));
+    }
 
     my $result = load_config($configfile);
     init_log();
-    $result &= load_config($settingsfile,\&CTSMS::BulkProcessor::Projects::ETL::Duplicates::Settings::update_settings,$YAML_CONFIG_TYPE);
+    eval {
+        if ($auth) {
+            # the JWT replaces the username/password of the config (the probands of the user's site are processed):
+            $ctsmsrestapi_username = get_username_from_jwt($auth);
+            my $api = get_ctsms_restapi();
+            $api->jwt($auth);
+            $api->extend_jwt_validity($ctsmsrestapi_jwt_validity_secs);
+        }
+        $result &= load_config($settingsfile,\&CTSMS::BulkProcessor::Projects::ETL::Duplicates::Settings::update_settings,$YAML_CONFIG_TYPE);
+        # the job (-jid): its status and output, and its email recipients for the completion mail
+        $result &= load_config($settingsfile,\&CTSMS::BulkProcessor::Projects::ETL::Job::update_settings,$YAML_CONFIG_TYPE);
+    };
+    if (my $err = $@) {
+        $result = 0;
+        chomp($err);
+        warn($err . "\n");
+        eval {
+            update_job($FAILED_JOB_STATUS);
+        };
+    }
 
     return $result;
 
@@ -115,6 +160,8 @@ sub main {
     my @attachmentfiles = ();
     my $result = 1;
     my $completion = 0;
+
+    update_job($PROCESSING_JOB_STATUS);
 
     if (defined $tasks and 'ARRAY' eq ref $tasks and (scalar @$tasks) > 0) {
 
@@ -151,12 +198,25 @@ sub main {
     }
 
     push(@attachmentfiles,$attachmentlogfile);
-    if ($result and $completion) {
-        completion(join("\n\n",@messages),\@attachmentfiles,getlogger(getscriptpath()));
-    } elsif ($result) {
-        done(join("\n\n",@messages),\@attachmentfiles,getlogger(getscriptpath()));
-    } else {
-        scriptwarn(join("\n\n",@messages),getlogger(getscriptpath()),1);
+    my $job = !$cli; # the Job module clears $cli when it loaded a job
+    $cli = 1;
+    eval {
+        if ($result and $completion) {
+            completion(join("\n\n",@messages),\@attachmentfiles,getlogger(getscriptpath()));
+        } elsif ($result) {
+            done(join("\n\n",@messages),\@attachmentfiles,getlogger(getscriptpath()));
+        } else {
+            scriptwarn(join("\n\n",@messages),getlogger(getscriptpath()),1);
+        }
+    };
+    # keep errors catchable while posting the final status (the job output includes the completion log)
+    $cli = 0 if $job;
+
+    eval {
+        update_job($result ? $OK_JOB_STATUS : $FAILED_JOB_STATUS);
+    };
+    if (my $err = $@) {
+        scriptwarn('update_job failed: ' . $err,getlogger(getscriptpath()));
     }
 
     return $result;
