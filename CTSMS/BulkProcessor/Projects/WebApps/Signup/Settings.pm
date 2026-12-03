@@ -211,6 +211,7 @@ my $file_settings_source = undef;
 my $ctsms_settings = undef; # the data of the saved signup settings
 my $ctsms_settings_version = undef;
 my $ctsms_settings_checked = undef;
+my $ctsms_settings_failure = undef; # the version and the message of the last failed application, logged once
 
 sub _merge_settings {
     my ($file,$ctsms) = @_;
@@ -314,12 +315,16 @@ sub refresh_ctsms_settings {
         $result = _update_settings(_merge_settings($file_settings,$data),$source);
     };
     if ($@ or not $result) {
-        configurationwarn($source,'version ' . (defined $version ? $version : '-') . ' not applied: ' . ($@ ? $@ : 'invalid settings'),getlogger(__PACKAGE__));
+        my $failure = (defined $version ? $version : '-') . ': ' . ($@ ? $@ : 'invalid settings');
+        # the version is tried again at the next refresh (e.g. ctsms was not reachable for the per-site lookups), the
+        # same failure is logged once:
+        configurationwarn($source,'version ' . $failure . ' not applied',getlogger(__PACKAGE__)) unless (defined $ctsms_settings_failure and $ctsms_settings_failure eq $failure);
+        $ctsms_settings_failure = $failure;
         # back to the settings in use (as they were applied, no REST lookups again):
         _set_settings_state($in_use);
-        $ctsms_settings_version = $version;
         return 0;
     }
+    $ctsms_settings_failure = undef;
     $ctsms_settings = $data;
     $ctsms_settings_version = $version;
     configurationinfo($source . ' version ' . (defined $version ? $version : '-') . ' applied',getlogger(__PACKAGE__));
