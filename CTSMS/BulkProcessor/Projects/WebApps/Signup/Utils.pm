@@ -480,13 +480,21 @@ sub _get_native_lang_label {
     return $native_lang_labels{$lang_tag};
 }
 
+my %site_langs_warned = (); # site name -> 1: warned that none of its credential languages is installed
+
 # the languages that can be selected: the installed ones (.po files) that the selected site has credentials for (each
-# language needs its own ctsms account). A site without any offers all installed ones.
+# language needs its own ctsms account). A site without credentials offers all installed ones; a site whose credential
+# languages are all not installed none (a misconfiguration, logged).
 sub get_site_langs {
     my $site_name = shift // get_site_name();
     my $installed_languages = Dancer::Plugin::I18N::installed_languages() // {};
-    my @langs = grep { exists $installed_languages->{$_}; } @{get_ctsms_site_langs($site_name)};
-    @langs = sort keys %$installed_languages unless @langs;
+    my $credential_langs = get_ctsms_site_langs($site_name);
+    return [ sort keys %$installed_languages ] unless @$credential_langs;
+    my @langs = grep { exists $installed_languages->{$_}; } @$credential_langs;
+    if (not @langs and not $site_langs_warned{$site_name}) {
+        Dancer::warning("site $site_name: no .po file for its credential languages " . join(', ', @$credential_langs));
+        $site_langs_warned{$site_name} = 1;
+    }
     return \@langs;
 }
 
@@ -496,8 +504,9 @@ sub get_site_langs {
 # plugin set the language) and when the site changes.
 sub apply_site_lang {
     my $site_langs = get_site_langs();
-    my %site_langs = map { $_ => 1; } @$site_langs;
     my $lang = get_lang();
+    return $lang unless @$site_langs; # none of the site's languages is installed: unchanged
+    my %site_langs = map { $_ => 1; } @$site_langs;
     foreach my $candidate (Dancer::params()->{'lang'}, Dancer::session('lang'), $lang,
             @{[ @{Dancer::Plugin::I18N::languages() // []} ]}) {
         next unless (defined $candidate and length($candidate));
