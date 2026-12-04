@@ -53,6 +53,7 @@ our @EXPORT_OK = qw(
     refresh_ctsms_settings
     get_ctsms_site_lang_restapi
     get_ctsms_site_lang
+    get_ctsms_site_langs
 
     $defaultsettings
     $defaultconfig
@@ -501,19 +502,24 @@ sub _update_settings {
 
 }
 
-# the language of a site's settings for a UI language: the settings per language (credentials, mass mails, and the
-# department/type names fetched with these credentials) exist only for the languages given in the site's credentials;
-# another UI language uses those of English
+# the languages of a site: those of its credentials. The settings per language (credentials, mass mails, and the
+# department/type names fetched with these credentials) exist only for them, so only they can be selected.
+sub get_ctsms_site_langs {
+    my ($site_name,$sites) = @_;
+    my $site = ($sites // $ctsms_sites)->{$site_name};
+    return [] unless (ref $site eq 'HASH' and ref $site->{credentials} eq 'HASH');
+    return [ sort grep { ref $site->{credentials}->{$_} eq 'HASH'; } keys %{$site->{credentials}} ];
+}
+
+# the language a site uses for a UI language: the language itself if the site has it, else default_language_code if
+# the site has that, else the site's first language
 sub get_ctsms_site_lang {
     my ($site_name,$lang,$sites) = @_;
-    my $site = ($sites // $ctsms_sites)->{$site_name};
-    if (ref $site eq 'HASH'
-        and ref $site->{credentials} eq 'HASH'
-        and ref $site->{credentials}->{$lang} ne 'HASH'
-        and ref $site->{credentials}->{en} eq 'HASH') {
-        return 'en';
-    }
-    return $lang;
+    my $site_langs = get_ctsms_site_langs($site_name,$sites);
+    return $lang unless @$site_langs;
+    return $lang if grep { $_ eq $lang; } @$site_langs;
+    return $default_language_code if grep { $_ eq $default_language_code; } @$site_langs;
+    return $site_langs->[0];
 }
 
 sub get_ctsms_site_lang_restapi {
@@ -521,14 +527,9 @@ sub get_ctsms_site_lang_restapi {
     my $site = ($sites // $ctsms_sites)->{$site_name};
     my $login;
     if (ref $site eq 'HASH'
-        and ref $site->{credentials} eq 'HASH') {
-        if (ref $site->{credentials}->{$lang} eq 'HASH') {
-            $login = $site->{credentials}->{$lang};
-        } elsif (not length($ctsmsrestapi_username // '')) {
-            # no credentials for the language and no global login (config.cfg): the English credentials
-            my $site_lang = get_ctsms_site_lang($site_name,$lang,$sites);
-            $login = $site->{credentials}->{$site_lang} if ref $site->{credentials}->{$site_lang} eq 'HASH';
-        }
+        and ref $site->{credentials} eq 'HASH'
+        and ref $site->{credentials}->{$lang} eq 'HASH') {
+        $login = $site->{credentials}->{$lang};
     }
     my @args = ((ref $site eq 'HASH' ? $site->{uri} : undef),
         ($login ? $login->{username} : undef),

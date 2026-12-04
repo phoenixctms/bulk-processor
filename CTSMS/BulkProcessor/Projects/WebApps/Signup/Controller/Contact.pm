@@ -11,7 +11,6 @@ use CTSMS::BulkProcessor::Projects::WebApps::Signup::Utils qw(
     $restapi
     get_lang
     get_site
-    get_site_name
     get_navigation_options
     get_template
     get_error
@@ -27,7 +26,6 @@ use CTSMS::BulkProcessor::Projects::WebApps::Signup::Settings qw(
     $address_show_country
     $address_country
     $address_province
-    get_ctsms_site_lang
 );
 
 use CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::ProbandAddress qw();
@@ -338,8 +336,7 @@ sub mass_mail_recipient_created {
 sub get_mass_mail_recipient_ins {
 
     my $site = get_site();
-    # the mass mails of the language, else those of English (get_ctsms_site_lang)
-    my $lang = get_ctsms_site_lang(get_site_name(),get_lang());
+    my $lang = get_lang();
     return () unless defined $site->{mass_mail}->{$lang};
     return map { {
         "probandId" => Dancer::session('proband_id'),

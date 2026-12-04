@@ -47,7 +47,8 @@ Dancer::get('/',sub {
 Dancer::post('/',sub {
     # save_site starts a new session (clear_session). The forwarded request reads the session cookie of this request
     # again, i.e. the old session, and would lose the language of the new one: it gets the language as parameter.
-    my $lang = get_lang();
+    # the selected language, even if the current site doesn't have it (the new site may)
+    my $lang = Dancer::session('lang') || get_lang();
     CTSMS::BulkProcessor::Projects::WebApps::Signup::Controller::Proband::save_site();
     return Dancer::forward('/proband', { lang => $lang }, { method => 'GET' });
 });
