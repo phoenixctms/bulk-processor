@@ -13,6 +13,7 @@ use CTSMS::BulkProcessor::Projects::WebApps::Signup::Utils qw(
     $restapi
     get_site
     get_site_name
+    apply_site_lang
     get_navigation_options
     get_template
     set_error
@@ -128,6 +129,7 @@ sub save_site {
     if ($site or exists $params->{'site'}) {
         Dancer::session('trial_page',undef);
         Dancer::session('site',$site || $params->{'site'});
+        apply_site_lang();
         $site = get_site();
         Dancer::debug('selected site: ', $site->{label});
     } else {

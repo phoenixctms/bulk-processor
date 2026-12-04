@@ -164,6 +164,11 @@ sub init {
 
     $result &= eval {
         require Dancer::Plugin::I18N;
+        # after the plugin's hook, which sets the requested language: only a language of the selected site
+        # (its credentials) can be used
+        Dancer::hook(before => sub {
+            CTSMS::BulkProcessor::Projects::WebApps::Signup::Utils::apply_site_lang();
+        });
 
         return 1;
     };

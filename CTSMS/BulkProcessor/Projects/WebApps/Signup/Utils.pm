@@ -24,6 +24,7 @@ use CTSMS::BulkProcessor::Globals qw(
 use CTSMS::BulkProcessor::Projects::WebApps::Signup::Settings qw(
     get_ctsms_site_lang_restapi
     get_ctsms_site_lang
+    get_ctsms_site_langs
     $ctsms_sites
     $default_site
     $decimal_point
@@ -74,6 +75,8 @@ our @EXPORT_OK = qw(
     $restapi
     get_site
     get_site_name
+    get_site_langs
+    apply_site_lang
     get_site_options
     get_site_option
     get_template
@@ -477,10 +480,44 @@ sub _get_native_lang_label {
     return $native_lang_labels{$lang_tag};
 }
 
+# the languages that can be selected: the installed ones (.po files) that the selected site has credentials for (each
+# language needs its own ctsms account). A site without any offers all installed ones.
+sub get_site_langs {
+    my $site_name = shift // get_site_name();
+    my $installed_languages = Dancer::Plugin::I18N::installed_languages() // {};
+    my @langs = grep { exists $installed_languages->{$_}; } @{get_ctsms_site_langs($site_name)};
+    @langs = sort keys %$installed_languages unless @langs;
+    return \@langs;
+}
+
+# makes the language of the request one that the selected site has: the selected one (parameter or session; the site
+# may have changed since another one had to be used), else the current one, else the first of the browser's languages,
+# if the site has it, else default_language_code, else the site's first one. Called for each request (after the I18N
+# plugin set the language) and when the site changes.
+sub apply_site_lang {
+    my $site_langs = get_site_langs();
+    my %site_langs = map { $_ => 1; } @$site_langs;
+    my $lang = get_lang();
+    foreach my $candidate (Dancer::params()->{'lang'}, Dancer::session('lang'), $lang,
+            @{[ @{Dancer::Plugin::I18N::languages() // []} ]}) {
+        next unless (defined $candidate and length($candidate));
+        my $tag = lc($candidate);
+        $tag =~ s/[-_].*$//;
+        next unless $site_langs{$tag};
+        Dancer::Plugin::I18N::languages($tag) if $tag ne $lang;
+        return $tag;
+    }
+    my $site_lang = get_ctsms_site_lang(get_site_name(),$lang);
+    $site_lang = $site_langs->[0] unless $site_langs{$site_lang};
+    Dancer::debug("language $lang not available for site " . get_site_name() . ", using $site_lang");
+    Dancer::Plugin::I18N::languages($site_lang);
+    return $site_lang;
+}
+
 sub _get_lang_options {
     my $installed_languages = Dancer::Plugin::I18N::installed_languages();
     my @result = ();
-    foreach my $lang_tag (sort keys %$installed_languages) {
+    foreach my $lang_tag (@{get_site_langs()}) {
         # the language's own name (lang_label of its .po file), else the English one
         my $lang_label = _get_native_lang_label($lang_tag) || $installed_languages->{$lang_tag};
         push(@result,{ lang => $lang_tag, lang_label => $lang_label });
