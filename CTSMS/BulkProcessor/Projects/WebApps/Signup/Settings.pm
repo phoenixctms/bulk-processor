@@ -250,7 +250,8 @@ sub _get_settings_restapi {
     die("no ctsms_sites in settings.yml\n") unless 'HASH' eq ref $sites;
     my ($site_name) = grep { 'HASH' eq ref $sites->{$_} and $sites->{$_}->{default}; } sort keys %$sites;
     die("no default site in settings.yml\n") unless defined $site_name;
-    my $lang = $file_settings->{default_language_code} // $default_language_code_default;
+    # a language the default site has credentials for: default_language_code, else the site's first language
+    my $lang = get_ctsms_site_lang($site_name,$file_settings->{default_language_code} // $default_language_code_default,$sites);
     return get_ctsms_site_lang_restapi($site_name,$lang,$sites);
 }
 
