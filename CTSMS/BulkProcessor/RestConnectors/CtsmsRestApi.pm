@@ -19,6 +19,7 @@ use JSON -support_by_pp, -no_export;
 use CTSMS::BulkProcessor::Globals qw(
     $LongReadLen_limit
     $ctsmsrestapi_jwt_validity_secs
+    $ctsmsrestapi_locale
 );
 use CTSMS::BulkProcessor::Logging qw(
     getlogger
@@ -115,6 +116,20 @@ sub jwt {
         $self->_apply_jwt_claims($self->{jwt});
     }
     return $self->{jwt};
+
+}
+
+# Language sent as Accept-Language (e.g. 'de'): the server returns localized
+# names in it instead of the REST user's locale. Default: ctsmsrestapi_locale.
+sub locale {
+
+    my $self = shift;
+    if (@_) {
+        my $locale = shift;
+        undef $self->{ua};
+        $self->{locale} = (defined $locale && length($locale) > 0) ? $locale : undef;
+    }
+    return $self->{locale} // ((defined $ctsmsrestapi_locale && length($ctsmsrestapi_locale) > 0) ? $ctsmsrestapi_locale : undef);
 
 }
 
@@ -335,13 +350,15 @@ sub _setup_ua {
         $authorization = 'Basic ' . MIME::Base64::encode_base64($self->{username} . ':' . ($self->{password} // ''), '');
         $ua->credentials($netloc, $self->{realm}, $self->{username}, $self->{password});
     }
-    if (defined $authorization) {
+    my $locale = $self->locale();
+    if (defined $authorization or defined $locale) {
         # only for the api origin, also strip it from redirects to other origins
         my $origin = _origin($self->{uri});
         $ua->add_handler(request_prepare => sub {
             my ($req) = @_;
             if (_origin($req->uri) eq $origin) {
-                $req->init_header('Authorization' => $authorization);
+                $req->init_header('Authorization' => $authorization) if defined $authorization;
+                $req->init_header('Accept-Language' => $locale) if defined $locale;
             } else {
                 $req->remove_header('Authorization');
             }
