@@ -361,6 +361,7 @@ sub _setup_ua {
                 $req->init_header('Accept-Language' => $locale) if defined $locale;
             } else {
                 $req->remove_header('Authorization');
+                $req->remove_header('Accept-Language') if defined $locale;
             }
             return;
         });
