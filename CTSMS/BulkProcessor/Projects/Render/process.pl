@@ -16,6 +16,7 @@ use CTSMS::BulkProcessor::Projects::Render::Settings qw(
     $defaultsettings
     $defaultconfig
     $force
+    $locale
 
     $courseparticipationstatustype_participant_filename
     $courseparticipationstatustype_admin_filename
@@ -59,7 +60,7 @@ use CTSMS::BulkProcessor::Mail qw(
 use CTSMS::BulkProcessor::SqlConnectors::CSVDB qw(cleanupcsvdirs);
 use CTSMS::BulkProcessor::SqlConnectors::SQLiteDB qw(cleanupdbfiles);
 
-use CTSMS::BulkProcessor::ConnectorPool qw(destroy_dbs);
+use CTSMS::BulkProcessor::ConnectorPool qw(destroy_dbs get_ctsms_restapi);
 
 use CTSMS::BulkProcessor::Projects::Render::JournalReportDiagrams qw(
     create_journal_heatmap
@@ -149,6 +150,9 @@ sub init {
     my $result = load_config($configfile);
     init_log();
     $result &= load_config($settingsfile,\&update_settings,$SIMPLE_CONFIG_TYPE);
+
+    # one REST user for all languages: the names come in the settings' locale
+    get_ctsms_restapi()->locale($locale) if (defined $locale and length($locale) > 0);
 
     return $result;
 

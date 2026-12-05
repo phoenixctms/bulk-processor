@@ -65,6 +65,7 @@ our @EXPORT_OK = qw(
     $ctsmsrestapi_username
     $ctsmsrestapi_password
     $ctsmsrestapi_realm
+    $ctsmsrestapi_locale
     $ctsmsrestapi_path
     $ctsmsrestapi_jwt_validity_secs
 
@@ -171,6 +172,9 @@ our $ctsmsrestapi_uri = 'http://127.0.0.1:8080/ctsms-web/';
 our $ctsmsrestapi_username = 'user_9qxs_1_1';
 our $ctsmsrestapi_password = 'user_9qxs_1_1';
 our $ctsmsrestapi_realm = 'api';
+# Accept-Language of REST requests: localized names (status types etc.) in this
+# language instead of the REST user's locale. undef: the user's locale.
+our $ctsmsrestapi_locale = undef;
 our $ctsmsrestapi_path = 'rest';
 # JWT lifetime requested when ETL jobs re-issue --auth tokens at startup (24h).
 our $ctsmsrestapi_jwt_validity_secs = 24 * 60 * 60;
@@ -287,6 +291,7 @@ sub update_masterconfig {
         $ctsmsrestapi_username = $data->{ctsmsrestapi_username} if exists $data->{ctsmsrestapi_username};
         $ctsmsrestapi_password = $data->{ctsmsrestapi_password} if exists $data->{ctsmsrestapi_password};
         $ctsmsrestapi_realm = $data->{ctsmsrestapi_realm} if exists $data->{ctsmsrestapi_realm};
+        $ctsmsrestapi_locale = $data->{ctsmsrestapi_locale} if exists $data->{ctsmsrestapi_locale};
         if (exists $data->{ctsmsrestapi_jwt_validity_secs}) {
             my $v = $data->{ctsmsrestapi_jwt_validity_secs};
             if (defined $v && !ref($v) && $v =~ /^\d+$/ && int($v) > 0) {

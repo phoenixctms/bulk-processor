@@ -41,6 +41,8 @@ our @EXPORT_OK = qw(
 
     $force
 
+    $locale
+
     $ecrfstatustype_wordwrapcolumns
     $ecrfstatustype_fontsize
     $ecrfstatustype_noderadius
@@ -140,6 +142,10 @@ our $output_path = $working_path . 'output/';
 
 
 our $force = 0;
+
+# language of the names in the diagrams (sent as Accept-Language), e.g. 'de'.
+# undef: the REST user's locale.
+our $locale = undef;
 
 our $ecrfstatustype_wordwrapcolumns = undef;
 our $ecrfstatustype_fontsize = undef;
@@ -253,6 +259,8 @@ sub update_settings {
         $journal_heatmap_filename = $output_path . $journal_heatmap_filename;
         $logon_heatmap_filename = $output_path . $logon_heatmap_filename;
         $journal_histogram_filename = $output_path . $journal_histogram_filename;
+
+        $locale = $data->{locale} if exists $data->{locale};
 
         $ecrfstatustype_wordwrapcolumns = $data->{ecrfstatustype_wordwrapcolumns} if exists $data->{ecrfstatustype_wordwrapcolumns};
         $ecrfstatustype_fontsize = $data->{ecrfstatustype_fontsize} if exists $data->{ecrfstatustype_fontsize};
