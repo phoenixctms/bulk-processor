@@ -152,9 +152,11 @@ sub init_log_default {
 
 sub init_log {
 
-    $currentlogfile = $logfile_path . timestampdigits() . $logfileextension;
+    # the process id keeps the files of processes started in the same second apart
+    my $logfilename = timestampdigits() . '_' . $$;
+    $currentlogfile = $logfile_path . $logfilename . $logfileextension;
     createlogfile($currentlogfile);
-    $attachmentlogfile = $logfile_path . 'email_' . timestampdigits() . $logfileextension;
+    $attachmentlogfile = $logfile_path . 'email_' . $logfilename . $logfileextension;
     createlogfile($attachmentlogfile);
 
 
