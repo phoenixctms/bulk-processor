@@ -7,7 +7,7 @@ use Cwd;
 use lib Cwd::abs_path(File::Basename::dirname(__FILE__) . '/../../../../');
 
 use Getopt::Long qw(GetOptions);
-use Fcntl qw(LOCK_EX LOCK_NB);
+use Fcntl qw(LOCK_EX LOCK_SH LOCK_NB);
 
 use CTSMS::BulkProcessor::Globals qw();
 use CTSMS::BulkProcessor::Projects::Render::Settings qw(
@@ -83,8 +83,6 @@ use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::Ecrf
     $QUERY_QUEUE
 );
 
-scripterror(getscriptpath() . ' already running',getlogger(getscriptpath())) unless flock DATA, LOCK_EX | LOCK_NB;
-
 my @TASK_OPTS = ();
 
 my $tasks = [];
@@ -125,6 +123,19 @@ push(@TASK_OPTS,$create_journal_heatmap_task_opt);
 my $create_journal_histogram_task_opt = 'create_journal_histogram';
 push(@TASK_OPTS,$create_journal_histogram_task_opt);
 
+# the state diagram tasks write one file per settings file (language), so runs
+# with other settings files may render at the same time (shared lock); any
+# other task, such as a cleanup, needs the script alone (exclusive lock).
+my %SHARED_LOCK_TASKS = map { lc($_) => 1 } (
+    $create_ecrfstatustype_diagram_task_opt,
+    $create_courseparticipationstatustype_diagrams_task_opt,
+    $create_privacyconsentstatustype_diagram_task_opt,
+    $create_trialstatustype_diagram_task_opt,
+    $create_probandliststatustype_diagram_task_opt,
+    $create_ecrffieldstatustype_diagrams_task_opt,
+    $create_massmailstatustype_diagram_task_opt,
+);
+
 
 if (init()) {
     main();
@@ -146,6 +157,9 @@ sub init {
     );
 
     $tasks = removeduplicates($tasks,1);
+
+    my $shared = ((scalar @$tasks) > 0 and (scalar @$tasks) == (scalar grep { $SHARED_LOCK_TASKS{lc($_)} } @$tasks));
+    scripterror(getscriptpath() . ' already running',getlogger(getscriptpath())) unless flock DATA, ($shared ? LOCK_SH : LOCK_EX) | LOCK_NB;
 
     my $result = load_config($configfile);
     init_log();
