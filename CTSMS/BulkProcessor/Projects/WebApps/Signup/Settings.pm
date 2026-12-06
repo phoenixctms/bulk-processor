@@ -12,6 +12,7 @@ use CTSMS::BulkProcessor::Globals qw(
     $ctsmsrestapi_username
     $enablemultithreading
     $cpucount
+    $local_fqdn
     create_path
 );
 
@@ -215,6 +216,49 @@ my $ctsms_settings = undef; # the data of the saved signup settings
 my $ctsms_settings_version = undef;
 my $ctsms_settings_checked = undef;
 my $ctsms_settings_failure = undef; # the version and the message of the last failed application, logged once
+my $ctsms_settings_report_failure = undef; # why the last report could not be sent, logged once
+
+# the site keys of settings.yml (the saved settings lay their sites over them by these keys)
+sub _get_file_site_names {
+    my $sites = ('HASH' eq ref $file_settings ? $file_settings->{ctsms_sites} : undef);
+    return ('HASH' eq ref $sites ? [ sort keys %$sites ] : []);
+}
+
+# a site of the saved settings whose key matches no site of settings.yml is a new site (with credentials of its own):
+# the keys of the file, e.g. for a key without the order prefix of the file's keys
+sub _get_site_hint {
+    my ($site_name) = @_;
+    my $file_site_names = _get_file_site_names();
+    return '' if (not defined $file_settings or grep { $_ eq $site_name; } @$file_site_names);
+    return " (not a site of settings.yml, which has " . (scalar @$file_site_names ? join(', ', @$file_site_names) : 'none') . ")";
+}
+
+# tells ctsms what became of the fetched version (shown on the signup settings tab): applied (no message) or why not,
+# with the site keys of settings.yml (suggested in the editor) and this host. A report that cannot be sent (e.g. an
+# older ctsms) is logged once and changes nothing else.
+sub _report_ctsms_settings {
+    my ($source,$version,$message) = @_;
+    return unless defined $version;
+    if (defined $message) {
+        $message =~ s/^configuration file \Q$source\E:\s*//;
+        $message =~ s/\s+$//;
+    }
+    eval {
+        CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::SignupSettings::report_signup_settings($signup_instance_name, {
+            reportedVersion => $version,
+            reportMessage => $message,
+            reportedSites => _get_file_site_names(),
+            reporter => $local_fqdn,
+        }, _get_settings_restapi());
+    };
+    if ($@) {
+        my $failure = $@;
+        configurationwarn($source,'report cannot be sent: ' . $failure,getlogger(__PACKAGE__)) unless (defined $ctsms_settings_report_failure and $ctsms_settings_report_failure eq $failure);
+        $ctsms_settings_report_failure = $failure;
+    } else {
+        $ctsms_settings_report_failure = undef;
+    }
+}
 
 sub _merge_settings {
     my ($file,$ctsms) = @_;
@@ -303,8 +347,10 @@ sub refresh_ctsms_settings {
         die("not a mapping of sites\n") if (defined $data and 'HASH' ne ref $data);
     };
     if ($@) {
-        configurationwarn($source,'version ' . $version . ' not applied: ' . $@,getlogger(__PACKAGE__));
+        my $error = $@;
+        configurationwarn($source,'version ' . $version . ' not applied: ' . $error,getlogger(__PACKAGE__));
         $ctsms_settings_version = $version; # not tried again until they change
+        _report_ctsms_settings($source,$version,$error);
         return 0;
     }
     my $result = 0;
@@ -313,10 +359,14 @@ sub refresh_ctsms_settings {
         $result = _update_settings(_merge_settings($file_settings,$data),$source);
     };
     if ($@ or not $result) {
-        my $failure = (defined $version ? $version : '-') . ': ' . ($@ ? $@ : 'invalid settings');
+        my $error = ($@ ? $@ : 'invalid settings');
+        my $failure = (defined $version ? $version : '-') . ': ' . $error;
         # the version is tried again at the next refresh (e.g. ctsms was not reachable for the per-site lookups), the
-        # same failure is logged once:
-        configurationwarn($source,'version ' . $failure . ' not applied',getlogger(__PACKAGE__)) unless (defined $ctsms_settings_failure and $ctsms_settings_failure eq $failure);
+        # same failure is logged (and reported) once:
+        unless (defined $ctsms_settings_failure and $ctsms_settings_failure eq $failure) {
+            configurationwarn($source,'version ' . $failure . ' not applied',getlogger(__PACKAGE__));
+            _report_ctsms_settings($source,$version,$error);
+        }
         $ctsms_settings_failure = $failure;
         # back to the settings in use (as they were applied, no REST lookups again):
         _set_settings_state($in_use);
@@ -326,6 +376,7 @@ sub refresh_ctsms_settings {
     $ctsms_settings = $data;
     $ctsms_settings_version = $version;
     configurationinfo($source . ' version ' . (defined $version ? $version : '-') . ' applied',getlogger(__PACKAGE__));
+    _report_ctsms_settings($source,$version,undef);
     return 1;
 
 }
@@ -485,10 +536,10 @@ sub _update_settings {
 
                         }
                     } else {
-                        configurationerror($configfile,"$site_name - credentials hash required",getlogger(__PACKAGE__));
+                        configurationerror($configfile,"$site_name - credentials hash required" . _get_site_hint($site_name),getlogger(__PACKAGE__));
                     }
                 } else {
-                    configurationerror($configfile,"$site_name - hash required",getlogger(__PACKAGE__));
+                    configurationerror($configfile,"$site_name - hash required" . _get_site_hint($site_name),getlogger(__PACKAGE__));
                 }
             }
         } else {
