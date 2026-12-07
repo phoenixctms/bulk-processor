@@ -1,11 +1,12 @@
 # account creator input - one row per account, ';' separated, fixed column order:
+# values in double quotes (empty values without), as the eCRF import CSV; .xlsx/.xls files work as well
 #site;prefixed_title;first_name;last_name;postpositioned_title;date_of_birth;sex;category;email;mobile;institution;department;trial;user_site;language;otp_type;password_validity;role;username;auth_method;parent_user;address_for;street;house_number;entrance;door_number;zip_code;city;province;country
 # fictitious people; replace site, category, role and trial with the keys and names of your installation
 # local user, password settings from the parent user, address on the department org:
-my_department;Dr.;Anna;Beispiel;;1985-03-12;FEMALE;physician;anna.beispiel@example.org;;Beispiel Universität;Klinik für Innere Medizin;TZ-TEST;;;;;principal_investigator;;LOCAL;;department;Auenbruggerplatz;2;;;8036;Graz;;AUSTRIA
+"my_department";"Dr.";"Anna";"Beispiel";;"1985-03-12";"FEMALE";"physician";"anna.beispiel@example.org";;"Beispiel Universität";"Klinik für Innere Medizin";"TZ-TEST";;;;;"principal_investigator";;"LOCAL";;"department";"Auenbruggerplatz";"2";;;"8036";"Graz";;"AUSTRIA"
 # LDAP user, same orgs (reused), Swedish user language, codes by e-mail (override), no address:
-my_department;;René;Muster;MSc;;MALE;nurse;rene.muster@example.org;;Beispiel Universität;Klinik für Innere Medizin;TZ-TEST;;sv;EMAIL;;study_nurse;;LDAP1
+"my_department";;"René";"Muster";"MSc";;"MALE";"nurse";"rene.muster@example.org";;"Beispiel Universität";"Klinik für Innere Medizin";"TZ-TEST";;"sv";"EMAIL";;"study_nurse";;"LDAP1"
 # user in another site, explicit parent user, codes by SMS, half a year, address on the person:
-my_department;;Eva;Probe;;;FEMALE;physician;eva.probe@example.org;+43 664 1234567;Beispiel Universität;Klinik für Chirurgie;TZ-TEST;other;de;SMS;180;project_staff;;;phoenix;person;Hauptplatz;1;;3;8010;Graz
+"my_department";;"Eva";"Probe";;;"FEMALE";"physician";"eva.probe@example.org";"+43 664 1234567";"Beispiel Universität";"Klinik für Chirurgie";"TZ-TEST";"other";"de";"SMS";"180";"project_staff";;;"phoenix";"person";"Hauptplatz";"1";;"3";"8010";"Graz"
 # username given, no parent user -> presets + default permission profiles, no 2FA:
-my_department;;Anton;Beispiel;;;MALE;physician;anton.beispiel@example.org;;Beispiel Universität;Klinik für Innere Medizin;TZ-TEST;;en;NONE;;;abeispiel2
+"my_department";;"Anton";"Beispiel";;;"MALE";"physician";"anton.beispiel@example.org";;"Beispiel Universität";"Klinik für Innere Medizin";"TZ-TEST";;"en";"NONE";;;"abeispiel2"
