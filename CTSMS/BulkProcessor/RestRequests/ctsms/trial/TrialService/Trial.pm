@@ -53,7 +53,7 @@ my $get_signuplist_path_query = sub {
 my $get_list_path_query = sub {
     my ($filters) = @_;
     # PSF filters by property path (e.g. name); any_department: not only the trials of the own site
-    return 'trial/' . get_query_string({ %{$filters // {}}, any_department => 'true' });
+    return 'trial/' . get_query_string({ any_department => 'true', %{$filters // {}} });
 };
 my $get_search_path_query = sub {
     return 'search/trial/search';

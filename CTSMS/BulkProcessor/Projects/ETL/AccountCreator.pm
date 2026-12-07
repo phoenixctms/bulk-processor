@@ -581,17 +581,39 @@ sub _resolve_user {
 
     if ($plan->{person}) {
         my @users = @{_get_all(sub { return CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::get_list({ 'identity.id' => $plan->{person}->{id} },shift); })};
-        if (scalar @users) {
+        # the user given by the username column, else the person's only user:
+        my @named = (length($r->{username}) ? grep { $_->{name} eq $r->{username}; } @users : ());
+        if (scalar @named) {
+            $plan->{user} = $named[0];
+        } elsif (scalar @users == 1) {
             $plan->{user} = $users[0];
-            push(@{$plan->{warnings}},'the person has several users: ' . join(', ',map { $_->{name}; } @users)) if scalar @users > 1;
-            push(@{$plan->{warnings}},"the person's user is '$plan->{user}->{name}', not '$plan->{username}'")
-                if (length($r->{username}) and $plan->{user}->{name} ne $plan->{username});
+            push(@{$plan->{warnings}},"the person's user is '$plan->{user}->{name}', not '$plan->{username}'") if length($r->{username});
+        } elsif (scalar @users > 1) {
+            if ($mode eq 'reset') {
+                push(@$errors,'the person has several users, set the username column: ' . join(', ',map { $_->{name}; } @users));
+            } else {
+                $plan->{user} = $users[0];
+                push(@{$plan->{warnings}},'the person has several users: ' . join(', ',map { $_->{name}; } @users));
+            }
         }
     }
     if ($mode eq 'reset') {
-        push(@$errors,'no user to reset the password of') unless $plan->{user};
+        push(@$errors,'no user to reset the password of') unless ($plan->{user} or @$errors);
         return if @$errors;
     }
+    if ($plan->{user}) {
+        # an existing user keeps its authentication method; a user without a password (a run that stopped after
+        # creating it) is completed:
+        my $method = (ref $plan->{user}->{authMethod} ? $plan->{user}->{authMethod}->{method} : $plan->{user}->{authMethod});
+        push(@$errors,"the user '$plan->{user}->{name}' has the authentication method $method, not $r->{auth_method}")
+            if (length($r->{auth_method}) and $r->{auth_method} ne $method);
+        $plan->{auth_method} = $method;
+        $plan->{ldap} = ($method ne 'LOCAL');
+        my $password = CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::get_password($plan->{user}->{id});
+        $plan->{incomplete} = ((ref $password eq 'HASH' and keys %$password) ? 0 : 1);
+        $plan->{parent} = $plan->{user}->{parent};
+    }
+    $plan->{set_password} = ((not $plan->{user} or $mode eq 'reset' or $plan->{incomplete}) ? 1 : 0);
 
     unless ($plan->{user}) {
         my $taken = _find_user_by_name($plan->{username});
@@ -613,7 +635,7 @@ sub _resolve_user {
     }
     return if @$errors;
 
-    _resolve_password($context,$plan);
+    _resolve_password($context,$plan) if $plan->{set_password};
 
 }
 
@@ -628,7 +650,7 @@ sub _resolve_password {
     my $in = _vo_in($new_password);
     $in->{password} = $new_password->{password};
     # an existing user (reset_password): its own current password first, as the password tab presets it
-    my $ancestor = $plan->{user} // $plan->{parent};
+    my $ancestor = ($plan->{user} and not $plan->{incomplete}) ? $plan->{user} : $plan->{parent};
     my $ancestor_password = undef;
     my %visited = ();
     while ($ancestor and not $visited{$ancestor->{id}}++) {
@@ -709,9 +731,9 @@ sub _describe_plan {
         $describe->('institution',$plan->{institution},$r->{institution}),
         $describe->('department',$plan->{department},$r->{department}),
         $describe->('person',$plan->{person},$r->{first_name} . ' ' . $r->{last_name}),
-        ($plan->{user} ? "user '$plan->{user}->{name}' exists"
+        ($plan->{user} ? "user '$plan->{user}->{name}' exists" . ($plan->{incomplete} ? ' without password (completed)' : '')
             : "user '$plan->{username}' new ($plan->{auth_method}" . ($plan->{parent} ? ", below '$plan->{parent}->{name}'" : ', no parent') . ')'),
-        'password settings from the ' . $plan->{password_from} . ', 2FA: ' . ($plan->{otp_type} // 'off'),
+        ($plan->{set_password} ? 'password settings from the ' . $plan->{password_from} . ', 2FA: ' . ($plan->{otp_type} // 'off') : 'no new password'),
     );
 }
 
@@ -789,19 +811,25 @@ sub _apply_row {
         }
 
         # user:
-        if ($plan->{user}) {
+        if ($plan->{user} and not $plan->{incomplete}) {
             push(@$actions,"user '$plan->{user}->{name}' exists, no new password");
             return;
+        } elsif ($plan->{user}) {
+            # created by a run that stopped before its password: the default profiles (again, they are only added) and the password
+            push(@$actions,"user '$plan->{user}->{name}' exists without password, completed");
+            _set_default_profiles($plan) unless $plan->{parent};
+        } else {
+            $plan->{user} = _add_user($context,$plan);
+            push(@$actions,"user '$plan->{user}->{name}' ($plan->{user}->{id}) created" . ($plan->{parent} ? " below '$plan->{parent}->{name}'" : ''));
         }
-        $plan->{user} = _add_user($context,$plan);
-        push(@$actions,"user '$plan->{user}->{name}' ($plan->{user}->{id}) created" . ($plan->{parent} ? " below '$plan->{parent}->{name}'" : ''));
     }
 
-    # password:
-    my $password = CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::set_password($plan->{user}->{id},$plan->{password_in},$plan->{department_password},0);
+    # password: the mail text first, so a template problem stops the row before the password changes
     $plan->{password} = $plan->{password_in}->{password};
+    my $mail = _build_mail($context,$plan);
+    CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::set_password($plan->{user}->{id},$plan->{password_in},$plan->{department_password},0);
     push(@$actions,'password set (settings from the ' . $plan->{password_from} . ')');
-    push(@mails,_build_mail($context,$plan));
+    push(@mails,$mail);
 
 }
 
@@ -894,8 +922,10 @@ sub _add_address {
     my $r = $plan->{record};
     my $addresses = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_addresses($staff->{id},{ page_size => $page_size, page_num => 1, total_count_expected => 0, });
     foreach my $address (@{$addresses // []}) {
+        # the same address: street, house number, entrance, door, zip code and city
         if (lc($address->{streetName} // '') eq lc($r->{street}) and lc($address->{houseNumber} // '') eq lc($r->{house_number})
-            and ($address->{zipCode} // '') eq $r->{zip_code}) {
+            and lc($address->{entrance} // '') eq lc($r->{entrance}) and lc($address->{doorNumber} // '') eq lc($r->{door_number})
+            and ($address->{zipCode} // '') eq $r->{zip_code} and lc($address->{cityName} // '') eq lc($r->{city})) {
             push(@{$plan->{actions}},"$target address exists");
             return;
         }
@@ -936,12 +966,18 @@ sub _add_user {
         $in->{inheritedPermissionProfileGroups} = [];
     }
     my $user = CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::add_item(_nulls($in),$plan->{department_password});
-    if (not $plan->{parent} and @default_permission_profiles) {
-        CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::set_permission_profiles($user->{id},
-            [ map { { profile => $_, active => \1, }; } @default_permission_profiles ],[]);
-        push(@{$plan->{actions}},'default permission profiles set');
-    }
+    _set_default_profiles($plan,$user) unless $plan->{parent};
     return $user;
+}
+
+# the permission profiles of a user without a parent user:
+sub _set_default_profiles {
+    my ($plan,$user) = @_;
+    $user //= $plan->{user};
+    return unless @default_permission_profiles;
+    CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::set_permission_profiles($user->{id},
+        [ map { { profile => $_, active => \1, }; } @default_permission_profiles ],[]);
+    push(@{$plan->{actions}},'default permission profiles set');
 
 }
 
@@ -1044,7 +1080,7 @@ sub write_output_file {
     my $wrap = $workbook->add_format(text_wrap => 1, valign => 'top');
     my @report_columns = qw(row name result errors warnings actions trial institution_id department_id staff_id user parent_user);
     _write_sheet($workbook->add_worksheet('report'),\@report_columns,\@report,$bold,$wrap);
-    _write_sheet($workbook->add_worksheet('mails'),[qw(rownum to subject text)],\@mails,$bold,$wrap);
+    _write_sheet($workbook->add_worksheet('mails'),[qw(rownum to subject text sent)],\@mails,$bold,$wrap);
     $workbook->close();
     @job_file = ($file,$filename,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') if $attach_to_job;
     return ($file,scalar @report,scalar @mails);
@@ -1067,8 +1103,10 @@ sub _write_sheet {
 
 sub send_mails {
 
-    my $sent = 0;
-    foreach my $mail (@mails) {
+    # mails sent by an earlier send_mail task of this run are not sent again (they stay in the output file)
+    my ($sent,$total) = (0,0);
+    foreach my $mail (grep { not $_->{sent}; } @mails) {
+        $total++;
         my $result = send_email({
             to => $mail->{to},
             subject => Encode::encode('MIME-Header',$mail->{subject}),
@@ -1076,11 +1114,12 @@ sub send_mails {
         },undef,undef,sub { scriptwarn(join(' ',grep { defined $_; } @_[0..1]),getlogger(__PACKAGE__)); });
         if ($result == 1) {
             $sent++;
+            $mail->{sent} = 'yes';
         } else {
             scriptwarn("row $mail->{rownum}: mail to $mail->{to} not sent",getlogger(__PACKAGE__));
         }
     }
-    return ($sent,scalar @mails);
+    return ($sent,$total);
 
 }
 

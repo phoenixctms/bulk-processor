@@ -96,8 +96,7 @@ my $send_mail_task_opt = 'send_mail';
 push(@TASK_OPTS,$send_mail_task_opt);
 
 if (init()) {
-    main();
-    exit(0);
+    exit(main() ? 0 : 1);
 } else {
     exit(1);
 }
@@ -164,6 +163,14 @@ sub main {
         update_job($FAILED_JOB_STATUS);
         return 0;
     },getlogger(getscriptpath()));
+    # all task names are checked first: an unknown one must not stop the run after accounts were changed
+    my @unknown_tasks = grep { my $task = $_; not grep { lc($_) eq lc($task); } @TASK_OPTS; } @{$tasks // []};
+    if (@unknown_tasks) {
+        scriptwarn("unknown task option(s) '" . join("', '",@unknown_tasks) . "', must be one of " . join(', ',@TASK_OPTS),getlogger(getscriptpath()));
+        update_job($FAILED_JOB_STATUS);
+        releaselock();
+        return 0;
+    }
     if (defined $tasks and 'ARRAY' eq ref $tasks and (scalar @$tasks) > 0) {
 
         foreach my $task (@$tasks) {

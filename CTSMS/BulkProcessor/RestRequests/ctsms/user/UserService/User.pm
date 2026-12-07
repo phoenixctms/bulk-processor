@@ -46,7 +46,7 @@ my $get_add_path_query = sub {
 my $get_list_path_query = sub {
     my ($filters) = @_;
     # PSF filters by property path (e.g. name, identity.id); any_department: not only the users of the own site
-    return 'user/' . get_query_string({ %{$filters // {}}, any_department => 'true' });
+    return 'user/' . get_query_string({ any_department => 'true', %{$filters // {}} });
 };
 my $get_defaults_path_query = sub {
     return 'user/defaults';
