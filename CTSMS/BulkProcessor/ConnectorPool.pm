@@ -14,6 +14,7 @@ use CTSMS::BulkProcessor::Globals qw(
     $ctsmsrestapi_uri
     $ctsmsrestapi_username
     $ctsmsrestapi_password
+    $ctsmsrestapi_jwt
     $ctsmsrestapi_realm
 
 );
@@ -100,6 +101,8 @@ sub get_ctsms_restapi {
     if (!defined $ctsms_restapis->{$name}) {
         my $api = CTSMS::BulkProcessor::RestConnectors::CtsmsRestApi->new($instance_name);
         $api->setup($uri // $ctsmsrestapi_uri,$username // $ctsmsrestapi_username,$password // $ctsmsrestapi_password,$realm // $ctsmsrestapi_realm);
+        # the configured credentials are a JWT (e.g. secret:cron/<site> written by dbtool -cjwt):
+        $api->jwt($ctsmsrestapi_jwt) if (not defined $username and not defined $password and defined $ctsmsrestapi_jwt);
         $ctsms_restapis->{$name} = $api;
         # Worker threads get a fresh connector keyed by tid. Inherit JWT only from
         # a connector already configured with the same auth context (ithreads clone
