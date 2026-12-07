@@ -117,11 +117,12 @@ sub delete_item {
 
 }
 
+# the presets of the editor (a plain hash, an *InVO):
 sub get_defaults {
 
-    my ($staff_id,$load_recursive,$restapi,$headers) = @_;
+    my ($staff_id,$restapi,$headers) = @_;
     my $api = _get_api($restapi,$default_restapi);
-    return builditems_fromrows($api->get(&$get_defaults_path_query($staff_id),$headers),$load_recursive,$restapi);
+    return $api->get(&$get_defaults_path_query($staff_id),$headers);
 
 }
 
