@@ -650,6 +650,8 @@ sub _resolve_password {
         }
     }
     $in->{password} = $ldap_local_password if $plan->{ldap};
+    # as the password tab before saving (PasswordBean.sanitizeInVals):
+    $in->{prolongable} = \0 unless _is_true($in->{expires});
     $plan->{password_in} = $in;
     $plan->{otp_type} = (_is_true($in->{enable2fa}) ? (ref $in->{otpType} ? $in->{otpType}->{type} : $in->{otpType}) : undef);
     if (defined $plan->{otp_type}) {
@@ -790,7 +792,19 @@ sub _apply_row {
 
 sub _add_staff {
     my ($context,$in) = @_;
-    return CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::add_item(_nulls({ %{_vo_in($context->{staff_defaults})}, %$in, }));
+    my $staff = _nulls({ %{_vo_in($context->{staff_defaults})}, %$in, });
+    # as the staff editor before saving (StaffBean.sanitizeInVals):
+    if (_is_true($staff->{person})) {
+        $staff->{$_} = undef foreach qw(organisationName cvOrganisationName);
+    } else {
+        $staff->{$_} = undef foreach qw(citizenship dateOfBirth firstName gender lastName postpositionedTitle1 postpositionedTitle2
+            postpositionedTitle3 prefixedTitle1 prefixedTitle2 prefixedTitle3 cvAcademicTitle);
+        $staff->{allocatable} = \0;
+        $staff->{employee} = \0;
+    }
+    $staff->{allocatable} = \0 unless _is_true($staff->{employee});
+    $staff->{maxOverlappingShifts} = 0 unless _is_true($staff->{allocatable});
+    return CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::add_item($staff);
 }
 
 # an *InVO from a defaults response: drops ids/versions and the "set..." flags of the JSON. The REST client decodes JSON
