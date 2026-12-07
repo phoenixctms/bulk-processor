@@ -137,6 +137,7 @@ my $comment_char = '#';
 my $page_size = 100;
 
 # the password settings copied from an ancestor user's current password:
+my %PASSWORD_BOOLEAN_SETTINGS = map { $_ => 1; } qw(expires prolongable limitLogons limitWrongPasswordAttempts enable2fa);
 my @PASSWORD_SETTINGS = qw(
     expires
     prolongable
@@ -609,7 +610,9 @@ sub _resolve_password {
     my $r = $plan->{record};
     my $errors = $plan->{errors};
 
-    my $in = CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::Password::get_new_password();
+    my $new_password = CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::Password::get_new_password();
+    my $in = _vo_in($new_password);
+    $in->{password} = $new_password->{password};
     my $ancestor = $plan->{user} ? $plan->{user}->{parent} : $plan->{parent};
     my $ancestor_password = undef;
     my %visited = ();
@@ -625,6 +628,7 @@ sub _resolve_password {
             my $value = $ancestor_password->{$setting};
             $value = $value->{period} if ($setting eq 'validityPeriod' and ref $value);
             $value = $value->{type} if ($setting eq 'otpType' and ref $value);
+            $value = _json_bool($value) if exists $PASSWORD_BOOLEAN_SETTINGS{$setting};
             $in->{$setting} = $value;
         }
         $plan->{password_from} = 'password of user ' . $ancestor->{name};
@@ -789,16 +793,25 @@ sub _add_staff {
     return CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::add_item({ %{_vo_in($context->{staff_defaults})}, %$in, });
 }
 
-# an *InVO from a defaults response (drops null ids/versions and the "set..." flags of the JSON):
+# an *InVO from a defaults response: drops ids/versions and the "set..." flags of the JSON. The REST client decodes JSON
+# booleans to 0/1, which ctsms does not take for booleans: a primitive field (it has a "set..." flag) with 0/1 is a
+# boolean again.
 sub _vo_in {
     my ($vo) = @_;
     my %in = ();
     foreach my $key (keys %{$vo // {}}) {
         next if $key =~ /^set[A-Z]/;
         next if ($key eq 'id' or $key eq 'version');
-        $in{$key} = $vo->{$key};
+        my $value = $vo->{$key};
+        $value = _json_bool($value) if (exists $vo->{'set' . ucfirst($key)} and defined $value and not ref $value and $value =~ /^[01]$/);
+        $in{$key} = $value;
     }
     return \%in;
+}
+
+sub _json_bool {
+    my ($value) = @_;
+    return (_is_true($value) ? \1 : \0);
 }
 
 sub _set_contact {
@@ -818,7 +831,7 @@ sub _set_contact {
                 typeId => $type->{id},
                 value => $contact->{value},
                 comment => $contact->{comment},
-                na => $contact->{na},
+                na => _json_bool($contact->{na}),
                 notify => \1,
             });
             push(@{$plan->{actions}},"$label set to notify");
