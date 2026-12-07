@@ -25,6 +25,7 @@ our @EXPORT_OK = qw(
     get_item_path
 
     get_proband_items
+    get_staff_items
 );
 
 my $default_restapi = \&get_ctsms_restapi;
@@ -87,6 +88,14 @@ sub get_proband_items {
 
 }
 
+
+sub get_staff_items {
+
+    my ($load_recursive,$restapi,$headers) = @_;
+    my $api = _get_api($restapi,$default_restapi);
+    return builditems_fromrows($api->get(&$get_staff_item_path_query(),$headers),$load_recursive,$restapi);
+
+}
 
 sub builditems_fromrows {
 

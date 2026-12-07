@@ -24,6 +24,7 @@ use CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry qw()
 require Exporter;
 our @ISA = qw(Exporter CTSMS::BulkProcessor::RestItem);
 our @EXPORT_OK = qw(
+    get_list
     get_item
     get_item_path
 
@@ -49,6 +50,11 @@ my $get_signuplist_path_query = sub {
     return 'trial/signup' . get_query_string(\%params);
 };
 
+my $get_list_path_query = sub {
+    my ($filters) = @_;
+    # PSF filters by property path (e.g. name); any_department: not only the trials of the own site
+    return 'trial/' . get_query_string({ %{$filters // {}}, any_department => 'true' });
+};
 my $get_search_path_query = sub {
     return 'search/trial/search';
 };
@@ -147,6 +153,14 @@ sub get_signup_list {
     my ($department_id,$p,$sf,$load_recursive,$restapi,$headers) = @_;
     my $api = _get_api($restapi,$default_restapi);
     return builditems_fromrows($api->extract_collection_items($api->get($api->get_collection_page_query_uri(&$get_signuplist_path_query($department_id),$p,$sf),$headers),$p),$load_recursive,$restapi);
+
+}
+
+sub get_list {
+
+    my ($filters,$p,$sf,$load_recursive,$restapi,$headers) = @_;
+    my $api = _get_api($restapi,$default_restapi);
+    return builditems_fromrows($api->extract_collection_items($api->get($api->get_collection_page_query_uri(&$get_list_path_query($filters),$p,$sf),$headers),$p),$load_recursive,$restapi);
 
 }
 

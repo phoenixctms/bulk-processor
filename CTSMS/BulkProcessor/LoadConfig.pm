@@ -45,6 +45,7 @@ our @EXPORT_OK = qw(
     parse_yaml_text
     parse_regexp
     split_tuple
+    get_secret
     $SIMPLE_CONFIG_TYPE
     $YAML_CONFIG_TYPE
     $ANY_CONFIG_TYPE
@@ -233,6 +234,13 @@ sub _resolve_secrets {
         return _get_secret(substr($data,length($SECRET_REFERENCE_PREFIX)),$file,$decode);
     }
     return $data;
+}
+
+# a secret by a name only known at runtime (e.g. departments/<site name key>), with the same checks as a
+# 'secret:<name>' value in a config file; dies (configurationerror) if it is missing or unsafe:
+sub get_secret {
+    my ($name) = @_;
+    return _get_secret($name,"secret '$name'",1);
 }
 
 sub _get_secret {
