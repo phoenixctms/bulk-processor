@@ -790,7 +790,7 @@ sub _apply_row {
 
 sub _add_staff {
     my ($context,$in) = @_;
-    return CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::add_item({ %{_vo_in($context->{staff_defaults})}, %$in, });
+    return CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::add_item(_nulls({ %{_vo_in($context->{staff_defaults})}, %$in, }));
 }
 
 # an *InVO from a defaults response: drops ids/versions and the "set..." flags of the JSON. The REST client decodes JSON
@@ -807,6 +807,15 @@ sub _vo_in {
         $in{$key} = $value;
     }
     return \%in;
+}
+
+# empty strings as null, as the editors send them (e.g. the person fields of an organisation must be null):
+sub _nulls {
+    my ($in) = @_;
+    foreach my $key (keys %$in) {
+        $in->{$key} = undef if (defined $in->{$key} and not ref $in->{$key} and $in->{$key} eq '');
+    }
+    return $in;
 }
 
 sub _json_bool {
@@ -861,7 +870,7 @@ sub _add_address {
             return;
         }
     }
-    my $address = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::StaffAddress::add_item({
+    my $address = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::StaffAddress::add_item(_nulls({
         %{_vo_in($context->{address_defaults})},
         staffId => $staff->{id},
         typeId => $context->{address_type}->{id},
@@ -873,7 +882,7 @@ sub _add_address {
         cityName => $r->{city},
         province => $r->{province},
         countryName => (length($r->{country}) ? $r->{country} : $default_country),
-    });
+    }));
     push(@{$plan->{actions}},"$target address $address->{id} added");
 }
 
@@ -896,7 +905,7 @@ sub _add_user {
         $in->{inheritedProperties} = [];
         $in->{inheritedPermissionProfileGroups} = [];
     }
-    my $user = CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::add_item($in,$plan->{department_password});
+    my $user = CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::add_item(_nulls($in),$plan->{department_password});
     if (not $plan->{parent} and @default_permission_profiles) {
         CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::set_permission_profiles($user->{id},
             [ map { { profile => $_, active => \1, }; } @default_permission_profiles ],[]);
