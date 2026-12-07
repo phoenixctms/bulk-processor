@@ -888,6 +888,12 @@ sub _build_mail {
         $two_factor_hint =~ s/\{trusted_hosts_hint\}/($trusted_host_2fa_required ? '' : _template($plan,$locale,'2fa_trusted_hosts'))/ge;
     }
     my $text = _template($plan,$locale,($plan->{ldap} ? 'ldap' : 'local'));
+    # the hint is a paragraph of its own; without 2FA, its line goes away:
+    if (length($two_factor_hint)) {
+        $two_factor_hint .= "\n";
+    } else {
+        $text =~ s/^[ \t]*\{two_factor_hint\}[ \t]*\n//m;
+    }
     my %values = (
         username => $plan->{user}->{name},
         password => $plan->{password},
