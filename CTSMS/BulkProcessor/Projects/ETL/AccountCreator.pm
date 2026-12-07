@@ -624,7 +624,8 @@ sub _resolve_password {
     my $new_password = CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::Password::get_new_password();
     my $in = _vo_in($new_password);
     $in->{password} = $new_password->{password};
-    my $ancestor = $plan->{user} ? $plan->{user}->{parent} : $plan->{parent};
+    # an existing user (reset_password): its own current password first, as the password tab presets it
+    my $ancestor = $plan->{user} // $plan->{parent};
     my $ancestor_password = undef;
     my %visited = ();
     while ($ancestor and not $visited{$ancestor->{id}}++) {
