@@ -194,12 +194,14 @@ sub _process_file {
             };
             if (my $err = $@) {
                 chomp($err);
+                $err =~ s/ at \S+ line \d+\.?$//;
                 push(@{$plan->{errors}},$err);
             }
         }
         if (@{$plan->{errors}}) {
             $refused_count++;
-            scriptwarn("row $row->{rownum}: " . join('; ',@{$plan->{errors}}),getlogger(__PACKAGE__));
+            scriptwarn("row $row->{rownum}: " . join('; ',@{$plan->{errors}})
+                . (@{$plan->{actions}} ? ' (done before: ' . join(', ',@{$plan->{actions}}) . '; a re-run completes the row)' : ''),getlogger(__PACKAGE__));
         } else {
             $ok_count++;
             scriptinfo("row $row->{rownum}: " . join(', ',@{$plan->{actions}}),getlogger(__PACKAGE__));
@@ -478,6 +480,13 @@ sub _resolve_values {
     if (length($r->{mobile})) {
         push(@$errors,'no staff mobile phone contact detail type' . (length($mobile_contact_detail_type) ? " '$mobile_contact_detail_type'" : '')) unless $context->{mobile_type};
     }
+    # the format check of the contact detail types (as ctsms does when saving):
+    foreach my $contact (['email',$context->{email_type}],['mobile',$context->{mobile_type}]) {
+        my ($column,$type) = @$contact;
+        next unless (length($r->{$column}) and $type and length($type->{regExp}));
+        my $matches = eval { $r->{$column} =~ /^(?:$type->{regExp})$/ ? 1 : 0; };
+        push(@$errors,"$column '$r->{$column}' does not match the format of '$type->{name}'") if (defined $matches and not $matches);
+    }
 
     # address:
     if (grep { length($r->{$_}); } @ADDRESS_VALUE_COLUMNS) {
@@ -528,8 +537,10 @@ sub _resolve_records {
     } else {
         push(@$errors,'institution_category is not configured') unless length($institution_category);
     }
-    my @departments = grep { not $_->{person} and $_->{department}->{id} == $site_id
-            and $plan->{institution} and $_->{parent} and $_->{parent}->{id} == $plan->{institution}->{id}; }
+    # (the duplicate check returns the records without their parent: load the candidates of the site)
+    my @departments = grep { $_->{parent} and $_->{parent}->{id} == $plan->{institution}->{id}; }
+        map { CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_item($_->{id}); }
+        grep { not $_->{person} and $_->{department}->{id} == $site_id and $plan->{institution}; }
         @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_organisation_duplicates($r->{department})};
     if (scalar @departments > 1) {
         push(@$errors,"several departments like '$r->{department}' in the institution: " . _candidates(\@departments));
@@ -545,7 +556,7 @@ sub _resolve_records {
     if (scalar @persons > 1) {
         push(@$errors,"several persons like '$r->{first_name} $r->{last_name}': " . _candidates(\@persons));
     } elsif (scalar @persons == 1) {
-        $plan->{person} = $persons[0];
+        $plan->{person} = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_item($persons[0]->{id});
         push(@{$plan->{warnings}},"person $plan->{person}->{id} is in site '$plan->{person}->{department}->{nameL10nKey}'")
             if $plan->{person}->{department}->{id} != $site_id;
         push(@{$plan->{warnings}},"person $plan->{person}->{id} is not in department '$r->{department}'")
