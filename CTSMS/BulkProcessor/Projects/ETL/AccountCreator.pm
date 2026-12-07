@@ -921,14 +921,15 @@ sub _add_address {
     my ($context,$plan,$staff,$target) = @_;
     my $r = $plan->{record};
     my $addresses = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_addresses($staff->{id},{ page_size => $page_size, page_num => 1, total_count_expected => 0, });
+    # never a second address: a record with an address of the address type keeps it (a different one in the row is a warning)
     foreach my $address (@{$addresses // []}) {
-        # the same address: street, house number, entrance, door, zip code and city
-        if (lc($address->{streetName} // '') eq lc($r->{street}) and lc($address->{houseNumber} // '') eq lc($r->{house_number})
-            and lc($address->{entrance} // '') eq lc($r->{entrance}) and lc($address->{doorNumber} // '') eq lc($r->{door_number})
-            and ($address->{zipCode} // '') eq $r->{zip_code} and lc($address->{cityName} // '') eq lc($r->{city})) {
-            push(@{$plan->{actions}},"$target address exists");
-            return;
-        }
+        next unless $address->{type}->{id} == $context->{address_type}->{id};
+        push(@{$plan->{actions}},"$target address exists");
+        push(@{$plan->{warnings}},"the $target has the address '" . join(' ',grep { length($_); } map { $address->{$_} // ''; } qw(streetName houseNumber zipCode cityName))
+            . "', the row's address is not added")
+            unless (lc($address->{streetName} // '') eq lc($r->{street}) and lc($address->{houseNumber} // '') eq lc($r->{house_number})
+                and ($address->{zipCode} // '') eq $r->{zip_code});
+        return;
     }
     my $address = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::StaffAddress::add_item(_nulls({
         %{_vo_in($context->{address_defaults})},
