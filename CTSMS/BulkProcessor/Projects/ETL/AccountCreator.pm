@@ -186,6 +186,7 @@ sub _process_file {
     foreach my $row (@$rows) {
         update_job($PROCESSING_JOB_STATUS,$row->{rownum},$rownum_max);
         my $plan = _resolve_row($context,$row,$mode);
+        _describe_plan($plan,$mode) unless @{$plan->{errors}};
         if (not @{$plan->{errors}} and $mode ne 'check') {
             eval {
                 _apply_row($context,$plan,$mode);
@@ -672,6 +673,25 @@ sub _is_true {
     return ($$value ? 1 : 0) if 'SCALAR' eq ref $value;
     return ($value ? 1 : 0) unless ref $value;
     return ($value ? 1 : 0); # JSON::PP::Boolean
+}
+
+# what a row will do (dry run) or found (before the writes):
+sub _describe_plan {
+    my ($plan,$mode) = @_;
+    return unless $mode eq 'check';
+    my $r = $plan->{record};
+    my $describe = sub {
+        my ($label,$item,$name) = @_;
+        return $item ? "$label $item->{id} reused" : "$label '$name' new";
+    };
+    push(@{$plan->{actions}},
+        $describe->('institution',$plan->{institution},$r->{institution}),
+        $describe->('department',$plan->{department},$r->{department}),
+        $describe->('person',$plan->{person},$r->{first_name} . ' ' . $r->{last_name}),
+        ($plan->{user} ? "user '$plan->{user}->{name}' exists"
+            : "user '$plan->{username}' new ($plan->{auth_method}" . ($plan->{parent} ? ", below '$plan->{parent}->{name}'" : ', no parent') . ')'),
+        'password settings from the ' . $plan->{password_from} . ', 2FA: ' . ($plan->{otp_type} // 'off'),
+    );
 }
 
 # --- apply (writes) --------------------------------------------------------
