@@ -553,9 +553,9 @@ sub _resolve_records {
         push(@$errors,'department_category is not configured') unless length($department_category);
     }
 
-    # person: duplicates in any site
+    # person: duplicates by name only (name variants, e.g. Rene/René), in any site; the date of birth does not count
     my @persons = grep { $_->{person}; }
-        @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_person_duplicates($r->{first_name},$r->{last_name},(length($plan->{date_of_birth}) ? $plan->{date_of_birth} . ' 00:00:00' : undef))};
+        @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_person_duplicates($r->{first_name},$r->{last_name},undef)};
     if (scalar @persons > 1) {
         push(@$errors,"several persons like '$r->{first_name} $r->{last_name}': " . _candidates(\@persons));
     } elsif (scalar @persons == 1) {
@@ -564,6 +564,8 @@ sub _resolve_records {
             if $plan->{person}->{department}->{id} != $site_id;
         push(@{$plan->{warnings}},"person $plan->{person}->{id} is not in department '$r->{department}'")
             if ($plan->{department} and (not $plan->{person}->{parent} or $plan->{person}->{parent}->{id} != $plan->{department}->{id}));
+        push(@{$plan->{warnings}},"person $plan->{person}->{id} has the date of birth " . substr($plan->{person}->{dateOfBirth},0,10) . ", not $plan->{date_of_birth}")
+            if (length($plan->{date_of_birth}) and length($plan->{person}->{dateOfBirth}) and substr($plan->{person}->{dateOfBirth},0,10) ne $plan->{date_of_birth});
     }
 
 }
