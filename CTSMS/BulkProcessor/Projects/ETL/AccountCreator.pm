@@ -539,7 +539,7 @@ sub _resolve_records {
 
     # person: duplicates in any site
     my @persons = grep { $_->{person}; }
-        @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_person_duplicates($r->{first_name},$r->{last_name},$plan->{date_of_birth})};
+        @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_person_duplicates($r->{first_name},$r->{last_name},(length($plan->{date_of_birth}) ? $plan->{date_of_birth} . ' 00:00:00' : undef))};
     if (scalar @persons > 1) {
         push(@$errors,"several persons like '$r->{first_name} $r->{last_name}': " . _candidates(\@persons));
     } elsif (scalar @persons == 1) {
