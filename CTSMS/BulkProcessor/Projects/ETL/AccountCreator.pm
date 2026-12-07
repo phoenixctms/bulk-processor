@@ -32,6 +32,7 @@ use CTSMS::BulkProcessor::Projects::ETL::AccountCreator::Settings qw(
     $email_contact_detail_type
     $mobile_contact_detail_type
     $address_type
+    $email_notify
     $default_country
     @default_permission_profiles
     $department_password_secret
@@ -506,7 +507,13 @@ sub _resolve_values {
         eval {
             $plan->{department_password} = get_secret($name);
         };
-        push(@$errors,"department password of site '$plan->{user_site}->{nameL10nKey}' not available (secret '$name')") if ($@ or not length($plan->{department_password}));
+        if (my $err = $@ or not length($plan->{department_password})) {
+            $err //= '';
+            chomp($err);
+            $err =~ s/ at \S+ line \d+\.?$//;
+            push(@$errors,"department password of site '$plan->{user_site}->{nameL10nKey}' not available (secret '$name'"
+                . (length($err) ? ": $err" : '') . ')');
+        }
     }
 
 }
@@ -757,7 +764,7 @@ sub _apply_row {
 
         # contact details (notify for the e-mail/SMS one-time codes):
         my $contacts = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_contactdetailvalues($plan->{person}->{id},{ page_size => $page_size, page_num => 1, total_count_expected => 0, });
-        _set_contact($plan,$contacts,$context->{email_type},$r->{email},(defined $plan->{otp_type} and $plan->{otp_type} eq 'EMAIL'),'e-mail');
+        _set_contact($plan,$contacts,$context->{email_type},$r->{email},(defined $plan->{otp_type} and $plan->{otp_type} eq 'EMAIL'),'e-mail',$email_notify);
         _set_contact($plan,$contacts,$context->{mobile_type},$r->{mobile},(defined $plan->{otp_type} and $plan->{otp_type} eq 'SMS'),'mobile') if length($r->{mobile});
 
         # addresses:
@@ -845,8 +852,9 @@ sub _json_bool {
     return (_is_true($value) ? \1 : \0);
 }
 
+# $notify: required (one-time codes): an existing contact is set to notify too; $notify_new: a new contact notifies
 sub _set_contact {
-    my ($plan,$contacts,$type,$value,$notify,$label) = @_;
+    my ($plan,$contacts,$type,$value,$notify,$label,$notify_new) = @_;
     my $normalized = lc($value);
     $normalized =~ s/\s+//g;
     foreach my $contact (@{$contacts // []}) {
@@ -876,7 +884,7 @@ sub _set_contact {
         typeId => $type->{id},
         value => $value,
         na => \0,
-        notify => (($notify or _is_true($type->{notifyPreset})) ? \1 : \0),
+        notify => (($notify or $notify_new or _is_true($type->{notifyPreset})) ? \1 : \0),
     });
     push(@{$plan->{actions}},"$label $contact->{id} added");
 }
