@@ -254,11 +254,11 @@ sub _init_context {
         return 0;
     }
 
-    $context->{email_type} = _find_type($context->{contact_types},$email_contact_detail_type,sub { my $t = shift; return ($t->{email} and $t->{business}); });
-    $context->{mobile_type} = _find_type($context->{contact_types},$mobile_contact_detail_type,sub { my $t = shift; return ($t->{phone} and $t->{nameL10nKey} =~ /mobile/i); });
-    $context->{address_type} = _find_type($context->{address_types},$address_type,sub { my $t = shift; return $t->{nameL10nKey} eq 'business'; });
+    $context->{email_type} = _find_type($context->{contact_types},$email_contact_detail_type);
+    $context->{mobile_type} = _find_type($context->{contact_types},$mobile_contact_detail_type);
+    $context->{address_type} = _find_type($context->{address_types},$address_type);
     unless ($context->{email_type}) {
-        scripterror('no staff e-mail contact detail type' . (length($email_contact_detail_type) ? " '$email_contact_detail_type'" : ''),getlogger(__PACKAGE__));
+        scripterror("unknown staff contact detail type '$email_contact_detail_type' (email_contact_detail_type)",getlogger(__PACKAGE__));
         $result = 0;
     }
     if (length($institution_category) and not $context->{organisation_categories}->{$institution_category}) {
@@ -281,16 +281,12 @@ sub _init_context {
 
 }
 
+# a selection set item by its name l10n key:
 sub _find_type {
-    my ($types,$key,$default_code) = @_;
-    if (length($key)) {
-        foreach my $type (@$types) {
-            return $type if $type->{nameL10nKey} eq $key;
-        }
-        return undef;
-    }
+    my ($types,$key) = @_;
+    return undef unless length($key);
     foreach my $type (@$types) {
-        return $type if &$default_code($type);
+        return $type if $type->{nameL10nKey} eq $key;
     }
     return undef;
 }
@@ -478,7 +474,7 @@ sub _resolve_values {
     $plan->{username} = (length($r->{username}) ? $r->{username} : _derive_username($r->{first_name},$r->{last_name}));
     push(@$errors,"invalid username '$plan->{username}'") unless length($plan->{username});
     if (length($r->{mobile})) {
-        push(@$errors,'no staff mobile phone contact detail type' . (length($mobile_contact_detail_type) ? " '$mobile_contact_detail_type'" : '')) unless $context->{mobile_type};
+        push(@$errors,"unknown staff contact detail type '$mobile_contact_detail_type' (mobile_contact_detail_type)") unless $context->{mobile_type};
     }
     # the format check of the contact detail types (as ctsms does when saving):
     foreach my $contact (['email',$context->{email_type}],['mobile',$context->{mobile_type}]) {
@@ -498,7 +494,7 @@ sub _resolve_values {
         foreach my $column (qw(street house_number zip_code city)) {
             push(@$errors,"address: $column missing") unless length($r->{$column});
         }
-        push(@$errors,'no staff address type' . (length($address_type) ? " '$address_type'" : '')) unless $context->{address_type};
+        push(@$errors,"unknown staff address type '$address_type' (address_type)") unless $context->{address_type};
         $plan->{address_targets} = \@targets;
     } else {
         $plan->{address_targets} = [];

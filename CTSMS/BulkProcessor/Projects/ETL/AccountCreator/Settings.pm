@@ -108,11 +108,10 @@ our $default_role = undef;
 # staff categories (name l10n keys) of created institution and department records:
 our $institution_category = undef;
 our $department_category = undef;
-# contact detail types (name l10n keys), default: the first business e-mail / mobile phone type:
-our $email_contact_detail_type = undef;
-our $mobile_contact_detail_type = undef;
-# address type (name l10n key) of the business address, default: the first business address type:
-our $address_type = undef;
+# staff contact detail types and address type (name l10n keys) of the e-mail, mobile phone and address columns:
+our $email_contact_detail_type = 'business_email_address';
+our $mobile_contact_detail_type = 'mobile_phone_number';
+our $address_type = 'business';
 our $default_country = 'AUSTRIA';
 # permission profiles of a user without a parent user:
 our @default_permission_profiles = ();
