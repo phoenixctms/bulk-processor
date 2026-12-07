@@ -23,6 +23,7 @@ use CTSMS::BulkProcessor::Utils qw(
     get_cpucount
     makepath
     fixdirpath
+    trim
     $chmod_umask
 );
 
@@ -64,6 +65,7 @@ our @EXPORT_OK = qw(
     $ctsmsrestapi_uri
     $ctsmsrestapi_username
     $ctsmsrestapi_password
+    $ctsmsrestapi_jwt
     $ctsmsrestapi_realm
     $ctsmsrestapi_locale
     $ctsmsrestapi_path
@@ -140,6 +142,35 @@ if ($is_perl_debug) {
 
 our $cpucount = get_cpucount();
 
+
+# ctsmsrestapi_password is a plain password, or credential lines like the secrets of the job dispatcher
+# (dbtool -as/-asd): jwt=<token> (dbtool -cjwt), or username=<name> and password=<password>. It is taken as
+# credential lines only if every line starts with jwt=, username= or password=, so a password containing a = stays
+# a plain password. Returns the username (the jwt's or username= line, else the given one), password and jwt.
+sub _parse_credentials {
+
+    my ($username,$value) = @_;
+    return ($username,$value,undef) if (not defined $value or ref $value);
+    my @lines = grep { length($_) > 0; } split(/?
+/,$value);
+    return ($username,$value,undef) if (scalar @lines == 0 or grep { $_ !~ /^(?:jwt|username|password)=/; } @lines);
+    my %credentials = ();
+    foreach my $line (@lines) {
+        my ($key,$val) = split(/=/,$line,2);
+        $credentials{$key} = $val;
+    }
+    my $jwt = $credentials{jwt};
+    $jwt = trim($jwt) if defined $jwt;
+    if (defined $jwt and length($jwt) > 0) {
+        require CTSMS::BulkProcessor::RestConnector;
+        my $jwt_username = CTSMS::BulkProcessor::RestConnector::get_username_from_jwt($jwt);
+        return ((defined $jwt_username ? $jwt_username : $username),undef,$jwt);
+    }
+    $username = trim($credentials{username}) if defined $credentials{username};
+    return ($username,$credentials{password},undef);
+
+}
+
 sub get_threadqueuelength {
     my $length = shift;
     if ($length < 2 * $cpucount) {
@@ -171,6 +202,8 @@ our $ctsms_port = '5432';
 our $ctsmsrestapi_uri = 'http://127.0.0.1:8080/ctsms-web/';
 our $ctsmsrestapi_username = 'user_9qxs_1_1';
 our $ctsmsrestapi_password = 'user_9qxs_1_1';
+# set if ctsmsrestapi_password holds credential lines with a jwt= line (e.g. secret:cron/<site>, written by dbtool -cjwt):
+our $ctsmsrestapi_jwt = undef;
 our $ctsmsrestapi_realm = 'api';
 # Accept-Language of REST requests: localized names (status types etc.) in this
 # language instead of the REST user's locale. undef: the user's locale.
@@ -289,7 +322,9 @@ sub update_masterconfig {
 
         $ctsmsrestapi_uri = $data->{ctsmsrestapi_uri} if exists $data->{ctsmsrestapi_uri};
         $ctsmsrestapi_username = $data->{ctsmsrestapi_username} if exists $data->{ctsmsrestapi_username};
-        $ctsmsrestapi_password = $data->{ctsmsrestapi_password} if exists $data->{ctsmsrestapi_password};
+        if (exists $data->{ctsmsrestapi_password}) {
+            ($ctsmsrestapi_username,$ctsmsrestapi_password,$ctsmsrestapi_jwt) = _parse_credentials($ctsmsrestapi_username,$data->{ctsmsrestapi_password});
+        }
         $ctsmsrestapi_realm = $data->{ctsmsrestapi_realm} if exists $data->{ctsmsrestapi_realm};
         $ctsmsrestapi_locale = $data->{ctsmsrestapi_locale} if exists $data->{ctsmsrestapi_locale};
         if (exists $data->{ctsmsrestapi_jwt_validity_secs}) {
