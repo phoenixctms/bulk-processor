@@ -640,7 +640,7 @@ sub _resolve_changes {
             if (scalar @free == 1) {
                 $member = $free[0];
             } elsif (scalar @free > 1) {
-                push(@$errors,"several team memberships in the trial (roles " . join(', ',map { ref $_->{role} ? $_->{role}->{nameL10nKey} : $_->{id}; } @free)
+                push(@{$plan->{errors}},"several team memberships in the trial (roles " . join(', ',map { ref $_->{role} ? $_->{role}->{nameL10nKey} : $_->{id}; } @free)
                     . "), none with role '$plan->{role}->{nameL10nKey}'");
             }
         }
