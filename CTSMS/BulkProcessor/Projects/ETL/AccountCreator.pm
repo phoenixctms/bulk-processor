@@ -444,6 +444,7 @@ sub _resolve_values {
     # several e-mail addresses (separated by , ; or blanks): all become contact details and get the mails and e-mail codes
     my %seen = ();
     $plan->{emails} = [ grep { length($_) and not $seen{lc($_)}++; } split(/[\s,;]+/,$r->{email}) ];
+    push(@$errors,"no e-mail address in email '$r->{email}'") unless @{$plan->{emails}};
     foreach my $email (@{$plan->{emails}}) {
         push(@$errors,"invalid email '$email'") unless $email =~ /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
     }
@@ -629,9 +630,22 @@ sub _resolve_changes {
             $plan->{person_changes} = \@changes;
         }
 
-        my ($member) = grep { $_->{trial}->{id} == $plan->{trial}->{id}; }
+        # a person can be a team member of a trial several times with different roles: the membership with the row's role,
+        # else the only one not taken by an earlier row of the file (a role change); all taken: a new membership (another role)
+        my @members = grep { $_->{trial}->{id} == $plan->{trial}->{id}; }
             @{_get_all(sub { return CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_trialmemberships($person->{id},shift); })};
+        my ($member) = grep { ref $_->{role} and $_->{role}->{id} == $plan->{role}->{id}; } @members;
+        unless ($member) {
+            my @free = grep { not $context->{taken_members}->{$_->{id}}; } @members;
+            if (scalar @free == 1) {
+                $member = $free[0];
+            } elsif (scalar @free > 1) {
+                push(@$errors,"several team memberships in the trial (roles " . join(', ',map { ref $_->{role} ? $_->{role}->{nameL10nKey} : $_->{id}; } @free)
+                    . "), none with role '$plan->{role}->{nameL10nKey}'");
+            }
+        }
         if ($member) {
+            $context->{taken_members}->{$member->{id}} = 1;
             $plan->{member} = $member;
             my $member_in = _team_member_in($member);
             my @member_changes = ();
@@ -781,6 +795,9 @@ sub _resolve_user {
         my $password = CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::get_password($plan->{user}->{id});
         $plan->{incomplete} = ((ref $password eq 'HASH' and keys %$password) ? 0 : 1);
         $plan->{parent} = $plan->{user}->{parent};
+        # the codes of the current password go to the row's contacts as well (notify), without a new password:
+        $plan->{otp_type} = (ref $password->{otpType} ? $password->{otpType}->{type} : $password->{otpType})
+            if (not $plan->{incomplete} and _is_true($password->{enable2fa}));
     }
     $plan->{set_password} = ((not $plan->{user} or $mode eq 'reset' or $plan->{incomplete}) ? 1 : 0);
 
@@ -1006,6 +1023,7 @@ sub _apply_row {
                 roleId => $plan->{role}->{id},
                 (map { $_ => _json_bool($plan->{flags}->{$_}); } keys %{$plan->{flags}}),
             });
+            $context->{taken_members}->{$member->{id}} = 1;
             push(@$actions,"team member $member->{id} added");
         }
 
