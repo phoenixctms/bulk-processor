@@ -100,6 +100,7 @@ our @EXPORT_OK = qw(
 
     update_masterconfig
     create_path
+    parse_credentials
 
     $chmod_umask
 
@@ -147,7 +148,7 @@ our $cpucount = get_cpucount();
 # (dbtool -as/-asd): jwt=<token> (dbtool -cjwt), or username=<name> and password=<password>. It is taken as
 # credential lines only if every line starts with jwt=, username= or password=, so a password containing a = stays
 # a plain password. Returns the username (the jwt's or username= line, else the given one), password and jwt.
-sub _parse_credentials {
+sub parse_credentials {
 
     my ($username,$value) = @_;
     return ($username,$value,undef) if (not defined $value or ref $value);
@@ -323,7 +324,7 @@ sub update_masterconfig {
         $ctsmsrestapi_uri = $data->{ctsmsrestapi_uri} if exists $data->{ctsmsrestapi_uri};
         $ctsmsrestapi_username = $data->{ctsmsrestapi_username} if exists $data->{ctsmsrestapi_username};
         if (exists $data->{ctsmsrestapi_password}) {
-            ($ctsmsrestapi_username,$ctsmsrestapi_password,$ctsmsrestapi_jwt) = _parse_credentials($ctsmsrestapi_username,$data->{ctsmsrestapi_password});
+            ($ctsmsrestapi_username,$ctsmsrestapi_password,$ctsmsrestapi_jwt) = parse_credentials($ctsmsrestapi_username,$data->{ctsmsrestapi_password});
         }
         $ctsmsrestapi_realm = $data->{ctsmsrestapi_realm} if exists $data->{ctsmsrestapi_realm};
         $ctsmsrestapi_locale = $data->{ctsmsrestapi_locale} if exists $data->{ctsmsrestapi_locale};

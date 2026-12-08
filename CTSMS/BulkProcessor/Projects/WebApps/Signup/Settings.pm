@@ -14,6 +14,7 @@ use CTSMS::BulkProcessor::Globals qw(
     $cpucount
     $local_fqdn
     create_path
+    parse_credentials
 );
 
 use CTSMS::BulkProcessor::Logging qw(
@@ -32,6 +33,7 @@ use CTSMS::BulkProcessor::LoadConfig qw(
     split_tuple
     parse_yaml_text
     parse_regexp
+    get_secret
 );
 
 use CTSMS::BulkProcessor::ConnectorPool qw(
@@ -443,6 +445,9 @@ sub _update_settings {
                             $site->{mass_mail} = { map { $_ => $site->{mass_mail}; } keys %$credentials };
                         }
                         foreach my $lang (keys %$credentials) {
+                            if ('HASH' eq ref $credentials->{$lang} and defined $credentials->{$lang}->{secret} and defined $credentials->{$lang}->{password}) {
+                                configurationerror($configfile,"$site_name - credentials $lang: password or secret, not both",getlogger(__PACKAGE__));
+                            }
                             my $departments = CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::Department::get_items(0,get_ctsms_site_lang_restapi($site_name,$lang));
                             my $department_nameL10nKey = (ref $site->{department} ? $site->{department}->{nameL10nKey} : $site->{department});
                             my $department;
@@ -583,12 +588,20 @@ sub get_ctsms_site_lang_restapi {
         and ref $site->{credentials}->{$lang} eq 'HASH') {
         $login = $site->{credentials}->{$lang};
     }
+    my ($username,$password) = ($login ? ($login->{username},$login->{password}) : (undef,undef));
+    if ($login and defined $login->{secret} and length($login->{secret}) > 0) {
+        # the credentials secret is read with each call (again only if the file changed): a password change in ctsms
+        # updates its password= line (if its username= line names the user), and the next request uses the new one
+        my $jwt;
+        ($username,$password,$jwt) = parse_credentials($username,get_secret($login->{secret}));
+        configurationerror("secret '$login->{secret}'","$site_name - jwt= credentials are not supported, use username= and password= lines",getlogger(__PACKAGE__)) if defined $jwt;
+    }
     my @args = ((ref $site eq 'HASH' ? $site->{uri} : undef),
-        ($login ? $login->{username} : undef),
-        ($login ? $login->{password} : undef),
+        $username,
+        $password,
         (ref $site eq 'HASH' ? $site->{realm} : undef));
-    # one client per credentials: the settings saved in ctsms can change them while the app runs (refresh_ctsms_settings),
-    # and a client keeps the credentials it was set up with
+    # one client per credentials: the settings saved in ctsms (refresh_ctsms_settings) or the credentials secret can
+    # change them while the app runs, and a client keeps the credentials it was set up with
     return get_ctsms_restapi($site_name . '_' . $lang . '_' . md5_hex(join("\0", map { defined $_ ? '1' . $_ : '0'; } @args)),@args);
 }
 

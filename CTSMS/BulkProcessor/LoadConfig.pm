@@ -213,6 +213,7 @@ sub _parse_config {
 our $SECRET_REFERENCE_PREFIX = 'secret:';
 my $secrets_path_variable = 'CTSMS_SECRETS';
 my $secret_name_segment_pattern = qr/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+my %secret_cache = (); # the value of a secret file, while it is unchanged
 
 sub _resolve_secrets {
     my ($data,$file,$decode,$visited) = @_;
@@ -237,7 +238,8 @@ sub _resolve_secrets {
 }
 
 # a secret by a name only known at runtime (e.g. departments/<site name key>), with the same checks as a
-# 'secret:<name>' value in a config file; dies (configurationerror) if it is missing or unsafe:
+# 'secret:<name>' value in a config file; dies (configurationerror) if it is missing or unsafe. Each call sees the
+# current content (e.g. after ctsms updated the secret), the file is read again only if it changed:
 sub get_secret {
     my ($name) = @_;
     return _get_secret($name,"secret '$name'",1);
@@ -286,12 +288,19 @@ sub _get_secret {
     if (-l $secret_file or not -f _) {
         configurationerror($file,"secret $secret_file is not a regular file",getlogger(__PACKAGE__));
     }
+    my @attributes = lstat($secret_file);
     if (not $is_windows) {
-        my $mode = (lstat($secret_file))[2];
+        my $mode = $attributes[2];
         if ($mode & 006) {
             configurationerror($file,"secret $secret_file is readable or writable by others (chmod o-rw)",getlogger(__PACKAGE__));
         }
     }
+    # read again only if the file changed (device, inode, size, modification time), as ctsms does: ctsms replaces a
+    # secret it updates (e.g. after a password change) by a new file, so a new inode
+    my $cache_key = $secret_file . "\0" . ($decode ? 1 : 0);
+    my $identity = join(':',map { $_ // ''; } @attributes[0,1,7,9]);
+    my $cached = $secret_cache{$cache_key};
+    return $cached->{value} if (defined $cached and $cached->{identity} eq $identity);
     local *SF;
     if (not open(SF, '<:raw', $secret_file)) {
         configurationerror($file,"cannot read secret $secret_file: $!",getlogger(__PACKAGE__));
@@ -309,6 +318,7 @@ sub _get_secret {
         require Encode;
         $value = Encode::decode('UTF-8',$value);
     }
+    $secret_cache{$cache_key} = { identity => $identity, value => $value, };
     return $value;
 }
 
