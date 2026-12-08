@@ -16,6 +16,7 @@ use CTSMS::BulkProcessor::RestProcessor qw(
 
 use CTSMS::BulkProcessor::RestConnectors::CtsmsRestApi qw(_get_api);
 use CTSMS::BulkProcessor::RestItem qw();
+use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SearchService::Criteria qw();
 
 
 require Exporter;
@@ -37,9 +38,7 @@ my $get_items_path_query = sub {
 
 my $get_criterion_text_path_query = sub {
     my ($db_module) = @_;
-    # the DBModule value without underscores, e.g. TRIALDB (case matters)
-    $db_module =~ s/_//g;
-    return 'search/' . $db_module . '/criteriontext';
+    return 'search/' . CTSMS::BulkProcessor::RestRequests::ctsms::shared::SearchService::Criteria::get_module($db_module) . '/criteriontext';
 };
 
 my $fieldnames = [
