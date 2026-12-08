@@ -198,8 +198,9 @@ sub _get_long_value {
             }],
         });
     };
-    if ($@ or not defined $criterions or ref $criterions ne 'ARRAY' or not defined $criterions->[0]->{longValue}) {
-        _warn_or_error($context,"cannot resolve value '$val' of criterion property '$row->[3]' at row $context->{rownum} in spreadsheet '$context->{spread_sheet}'");
+    my $err = $@;
+    if ($err or not defined $criterions or ref $criterions ne 'ARRAY' or not defined $criterions->[0]->{longValue}) {
+        _warn_or_error($context,"cannot resolve value '$val' of criterion property '$row->[3]' at row $context->{rownum} in spreadsheet '$context->{spread_sheet}'" . ($err ? ": $err" : ''));
         return undef;
     }
     return $criterions->[0]->{longValue};
