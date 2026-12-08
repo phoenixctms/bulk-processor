@@ -23,6 +23,7 @@ our @ISA = qw(Exporter CTSMS::BulkProcessor::RestItem);
 our @EXPORT_OK = qw(
     get_items
     get_items_path
+    parse_criterion_text
 
 );
 
@@ -32,6 +33,12 @@ my $default_restapi = \&get_ctsms_restapi;
 my $get_items_path_query = sub {
     my ($criteria_id) = @_;
     return 'search/' . $criteria_id . '/criterions/';
+};
+
+my $get_criterion_text_path_query = sub {
+    my ($db_module) = @_;
+    $db_module =~ s/_//g;
+    return 'search/' . lc($db_module) . '/criteriontext';
 };
 
 my $fieldnames = [
@@ -66,6 +73,19 @@ sub get_items {
     my ($criteria_id,$load_recursive,$restapi,$headers) = @_;
     my $api = _get_api($restapi,$default_restapi);
     return builditems_fromrows($api->get(&$get_items_path_query($criteria_id),$headers),$load_recursive,$restapi);
+
+}
+
+sub parse_criterion_text {
+
+    # criterion text (here its JSON form) to CriterionInVO rows, with names
+    # and name keys of entities resolved to ids by the server
+    my ($db_module,$text,$restapi,$headers) = @_;
+    my $api = _get_api($restapi,$default_restapi);
+    return $api->post(&$get_criterion_text_path_query($db_module),$text,{
+        %{$headers // {}},
+        'Content-Type' => 'text/plain; charset=UTF-8',
+    });
 
 }
 

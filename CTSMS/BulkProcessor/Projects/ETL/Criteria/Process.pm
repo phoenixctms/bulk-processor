@@ -35,6 +35,7 @@ use CTSMS::BulkProcessor::LogError qw(
 );
 
 use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SearchService::Criteria qw();
+use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SearchService::Criterion qw();
 
 use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::CriterionTie qw();
 use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::CriterionRestriction qw();
@@ -161,7 +162,7 @@ sub _get_criterion_in {
         if ($value_type) {
             my $val = $row->[5];
             if ($value_type eq $LONG or $value_type eq $LONG_HASH) {
-                $in{'longValue'} = $val;
+                $in{'longValue'} = _get_long_value($context,$row,$val);
             } elsif ($value_type eq $FLOAT or $value_type eq $FLOAT_HASH) {
                 $in{ 'floatValue'} = $val;
             } elsif ($value_type eq $STRING or $value_type eq $STRING_HASH) {
@@ -180,6 +181,28 @@ sub _get_criterion_in {
         }
     }
     return ($row->[0],\%in);
+}
+
+sub _get_long_value {
+    my ($context,$row,$val) = @_;
+    return $val if (not defined $val or length($val) == 0 or $val =~ /^-?\d+$/);
+    # not an id but the name key (or name) of an entity, such as a course category:
+    # ids differ between installations, so let the server look it up
+    my $criterions;
+    eval {
+        $criterions = CTSMS::BulkProcessor::RestRequests::ctsms::shared::SearchService::Criterion::parse_criterion_text($context->{module},{
+            criterions => [{
+                property => $row->[3],
+                restriction => $row->[4],
+                value => $val,
+            }],
+        });
+    };
+    if ($@ or not defined $criterions or ref $criterions ne 'ARRAY' or not defined $criterions->[0]->{longValue}) {
+        _warn_or_error($context,"cannot resolve value '$val' of criterion property '$row->[3]' at row $context->{rownum} in spreadsheet '$context->{spread_sheet}'");
+        return undef;
+    }
+    return $criterions->[0]->{longValue};
 }
 
 my $criteria_sheetname_format = '%s_criteria';
