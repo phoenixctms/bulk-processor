@@ -37,8 +37,9 @@ my $get_items_path_query = sub {
 
 my $get_criterion_text_path_query = sub {
     my ($db_module) = @_;
+    # the DBModule value without underscores, e.g. TRIALDB (case matters)
     $db_module =~ s/_//g;
-    return 'search/' . lc($db_module) . '/criteriontext';
+    return 'search/' . $db_module . '/criteriontext';
 };
 
 my $fieldnames = [
