@@ -64,6 +64,7 @@ our @EXPORT_OK = qw(
     $mobile_contact_detail_type
     $address_type
     $email_notify
+    $cc_job_user
     $default_country
     @default_permission_profiles
 
@@ -115,6 +116,8 @@ our $mobile_contact_detail_type = 'mobile_phone_number';
 our $address_type = 'business';
 # a new e-mail contact detail is marked for notification (always with the one-time codes by e-mail):
 our $email_notify = 1;
+# the account mails go to the e-mail addresses of the running user (the job's user) as CC, passwords included:
+our $cc_job_user = 1;
 our $default_country = 'AUSTRIA';
 # permission profiles of a user without a parent user:
 our @default_permission_profiles = ();
@@ -167,6 +170,7 @@ sub update_settings {
         $mobile_contact_detail_type = $data->{mobile_contact_detail_type} if exists $data->{mobile_contact_detail_type};
         $address_type = $data->{address_type} if exists $data->{address_type};
         $email_notify = $data->{email_notify} if exists $data->{email_notify};
+        $cc_job_user = $data->{cc_job_user} if exists $data->{cc_job_user};
         $default_country = $data->{default_country} if exists $data->{default_country};
         if (exists $data->{default_permission_profiles}) {
             if ('ARRAY' eq ref $data->{default_permission_profiles}) {

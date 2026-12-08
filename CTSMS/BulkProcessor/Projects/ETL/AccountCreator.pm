@@ -33,6 +33,7 @@ use CTSMS::BulkProcessor::Projects::ETL::AccountCreator::Settings qw(
     $mobile_contact_detail_type
     $address_type
     $email_notify
+    $cc_job_user
     $default_country
     @default_permission_profiles
     $department_password_secret
@@ -282,6 +283,20 @@ sub _init_context {
         unless (exists $context->{profiles}->{$profile}) {
             scripterror("unknown permission profile '$profile' in default_permission_profiles",getlogger(__PACKAGE__));
             $result = 0;
+        }
+    }
+    # CC of the account mails: the e-mail addresses of the running user (the job's user), contact details not marked n/a
+    $context->{cc} = [];
+    if ($cc_job_user and ref $context->{me}->{identity}) {
+        eval {
+            my %seen = ();
+            $context->{cc} = [ grep { length($_) and not $seen{lc($_)}++; } map { $_->{value} // ''; }
+                grep { ref $_->{type} and _is_true($_->{type}->{email}) and not _is_true($_->{na}); }
+                @{_get_all(sub { return CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_contactdetailvalues($context->{me}->{identity}->{id},shift); })} ];
+        };
+        if (my $err = $@) {
+            chomp($err);
+            scriptwarn("e-mail addresses of the running user '$context->{me}->{name}' not available, no CC: $err",getlogger(__PACKAGE__));
         }
     }
     $context->{sender_first_name} = (length($sender_first_name) ? $sender_first_name
@@ -1285,6 +1300,7 @@ sub _build_mail {
     return {
         rownum => $plan->{rownum},
         to => join(', ',@{$plan->{emails}}),
+        cc => join(', ',grep { my $cc = lc($_); not grep { lc($_) eq $cc; } @{$plan->{emails}}; } @{$context->{cc}}),
         subject => $subject,
         text => $text,
     };
@@ -1341,7 +1357,7 @@ sub write_output_file {
     my $wrap = $workbook->add_format(text_wrap => 1, valign => 'top');
     my @report_columns = qw(row name result errors warnings actions trial institution_id department_id staff_id user parent_user);
     _write_sheet($workbook->add_worksheet('report'),\@report_columns,\@report,$bold,$wrap);
-    _write_sheet($workbook->add_worksheet('mails'),[qw(rownum to subject text sent)],\@mails,$bold,$wrap);
+    _write_sheet($workbook->add_worksheet('mails'),[qw(rownum to cc subject text sent)],\@mails,$bold,$wrap);
     $workbook->close();
     @job_file = ($file,$filename,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') if $attach_to_job;
     return ($file,scalar @report,scalar @mails);
@@ -1370,6 +1386,7 @@ sub send_mails {
         $total++;
         my $result = send_email({
             to => $mail->{to},
+            (length($mail->{cc}) ? (cc => $mail->{cc}) : ()),
             subject => Encode::encode('MIME-Header',$mail->{subject}),
             body => Encode::encode('UTF-8',$mail->{text}),
         },undef,undef,sub { scriptwarn(join(' ',grep { defined $_; } @_[0..1]),getlogger(__PACKAGE__)); });
