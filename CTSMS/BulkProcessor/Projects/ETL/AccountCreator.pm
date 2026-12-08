@@ -564,7 +564,9 @@ sub _resolve_records {
         push(@$errors,'institution_category is not configured') unless length($institution_category);
     }
     # (the duplicate check returns the records without their parent: load the candidates of the site)
-    my @departments = grep { $_->{parent} and $_->{parent}->{id} == $plan->{institution}->{id}; }
+    # a department anywhere below the institution (the institution can be the topmost organisation, e.g. in the export
+    # of the team member tab); a new department goes directly below the institution
+    my @departments = grep { _is_below($context,$_,$plan->{institution}->{id}); }
         map { CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_item($_->{id}); }
         grep { not $_->{person} and $_->{department}->{id} == $site_id and $plan->{institution}; }
         @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_organisation_duplicates($r->{department})};
@@ -714,6 +716,19 @@ sub _address_values {
     );
     $values{$_} = undef foreach grep { not length($values{$_} // ''); } keys %values;
     return %values;
+}
+
+# whether a staff record is below the staff record with the given id (its parent chain contains it)
+sub _is_below {
+    my ($context,$staff,$ancestor_id) = @_;
+    my %visited = ();
+    my $parent = $staff->{parent};
+    while ($parent and not $visited{$parent->{id}}++) {
+        return 1 if $parent->{id} == $ancestor_id;
+        $parent = ($context->{staff_parents}->{$parent->{id}} //=
+            [ CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_item($parent->{id})->{parent} ])->[0];
+    }
+    return 0;
 }
 
 sub _candidates {
