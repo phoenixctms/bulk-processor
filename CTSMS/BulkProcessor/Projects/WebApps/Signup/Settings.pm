@@ -590,7 +590,7 @@ sub get_ctsms_site_lang_restapi {
     }
     my ($username,$password) = ($login ? ($login->{username},$login->{password}) : (undef,undef));
     if ($login and defined $login->{secret} and length($login->{secret}) > 0) {
-        # the credentials secret is read with each call (again only if the file changed): a password change in ctsms
+        # the credentials secret is read with each call: a password change in ctsms
         # updates its password= line (if its username= line names the user), and the next request uses the new one
         my $jwt;
         ($username,$password,$jwt) = parse_credentials($username,get_secret($login->{secret}));
