@@ -5,7 +5,9 @@
 # sign, verify: team member flags (yes/no); empty: the presets of the trial for a new team member, unchanged for an existing one
 # institution, department: optional; both empty: no parent organisation, one of them only: the person goes below it (one level)
 # password_validity: a period (YEAR, ...), a number of days, or NEVER (the password does not expire)
-# LDAP users: the password settings of the password tab presets (no expiry check for LDAP), otp_type applies; the local password is ldap_local_password
+# LDAP users: validity and logon limits from the password tab presets (no expiry check for LDAP), 2FA as for local users
+# (parent user password, settings, otp_type column); the local password is ldap_local_password
+# trial: a name shared by several trials is refused (run the job of the trial instead)
 # a re-run updates existing records: person (filled title, sex, date of birth, category columns), team member (role, sign, verify), address
 # fictitious people; replace site, category, role and trial with the keys and names of your installation
 # local user, password settings from the parent user, address on the department org, team member signs:

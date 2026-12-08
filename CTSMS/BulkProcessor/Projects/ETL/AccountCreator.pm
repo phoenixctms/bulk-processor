@@ -471,11 +471,13 @@ sub _resolve_values {
     } elsif (length($r->{trial})) {
         my @trials = grep { lc($_->{name}) eq lc($r->{trial}); }
             @{_get_all(sub { return CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Trial::get_list({ name => $r->{trial} },shift); })};
-        @trials = grep { $_->{department}->{id} == $plan->{site}->{id}; } @trials if (scalar @trials > 1 and $plan->{site});
+        # several trials of that name (e.g. in different sites): refused, the person's site does not tell the trial
         if (scalar @trials == 1) {
             $plan->{trial} = $trials[0];
+        } elsif (scalar @trials > 1) {
+            push(@$errors,"several trials named '$r->{trial}': " . join(', ',map { "ID $_->{id} ($_->{department}->{nameL10nKey})"; } @trials) . ' (run the job of the trial instead)');
         } else {
-            push(@$errors,(scalar @trials ? 'several' : 'no') . " trials named '$r->{trial}'");
+            push(@$errors,"no trial named '$r->{trial}'");
         }
     } else {
         push(@$errors,'trial missing');
@@ -836,7 +838,7 @@ sub _resolve_password {
     my $in = _vo_in($new_password);
     $in->{password} = $new_password->{password};
     # an existing user (reset_password): its own current password first, as the password tab presets it
-    my $ancestor = $plan->{ldap} ? undef : (($plan->{user} and not $plan->{incomplete}) ? $plan->{user} : $plan->{parent});
+    my $ancestor = ($plan->{user} and not $plan->{incomplete}) ? $plan->{user} : $plan->{parent};
     my $ancestor_password = undef;
     my %visited = ();
     while ($ancestor and not $visited{$ancestor->{id}}++) {
@@ -846,25 +848,25 @@ sub _resolve_password {
         my $user = CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::get_item($ancestor->{id});
         $ancestor = $user->{parent};
     }
-    if ($plan->{ldap}) {
-        # LDAP: the presets of the password tab (the UI defaults) and the row's otp_type (2FA applies to LDAP users); core
-        # checks no expiry or logon limits of an LDAP user's local password
-        $plan->{password_from} = 'presets (LDAP)';
-        push(@{$plan->{warnings}},'password_validity ignored for an LDAP user (password presets)') if length($r->{password_validity});
-    } elsif ($ancestor_password) {
+    # LDAP: validity and logon limits from the presets of the password tab (core checks no expiry or logon limits of an
+    # LDAP user's local password), 2FA as for a local user (ancestor password, settings, row)
+    my @ldap_settings = qw(enable2fa otpType);
+    push(@{$plan->{warnings}},'password_validity ignored for an LDAP user (password presets)') if ($plan->{ldap} and length($r->{password_validity}));
+    if ($ancestor_password) {
         foreach my $setting (@PASSWORD_SETTINGS) {
+            next if ($plan->{ldap} and not grep { $_ eq $setting; } @ldap_settings);
             my $value = $ancestor_password->{$setting};
             $value = $value->{period} if ($setting eq 'validityPeriod' and ref $value);
             $value = $value->{type} if ($setting eq 'otpType' and ref $value);
             $value = _json_bool($value) if exists $PASSWORD_BOOLEAN_SETTINGS{$setting};
             $in->{$setting} = $value;
         }
-        $plan->{password_from} = 'password of user ' . $ancestor->{name};
+        $plan->{password_from} = ($plan->{ldap} ? 'presets (LDAP), 2FA from the ' : '') . 'password of user ' . $ancestor->{name};
     } else {
-        _set_validity($in,$password_validity) if length($password_validity);
+        _set_validity($in,$password_validity) if (length($password_validity) and not $plan->{ldap});
         $in->{enable2fa} = ($enable_2fa ? \1 : \0);
         $in->{otpType} = $otp_type if length($otp_type);
-        $plan->{password_from} = 'settings';
+        $plan->{password_from} = ($plan->{ldap} ? 'presets (LDAP), 2FA from the ' : '') . 'settings';
     }
     if (length($r->{password_validity}) and not $plan->{ldap}) {
         _set_validity($in,$r->{password_validity});
