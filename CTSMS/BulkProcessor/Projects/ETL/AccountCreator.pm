@@ -128,8 +128,14 @@ my @COLUMNS = qw(
     city
     province
     country
+    sign
+    verify
 );
 my @ADDRESS_VALUE_COLUMNS = qw(street house_number entrance door_number zip_code city province);
+# team member flags with a column (yes/no; empty: the trial's presets for a new team member, unchanged for an existing one):
+my %TEAM_MEMBER_FLAG_COLUMNS = (sign => 'sign', verify => 'verify');
+my %YES = map { $_ => 1; } qw(yes y true 1 x ja j);
+my %NO = map { $_ => 1; } qw(no n false 0 nein);
 my @SEXES = qw(MALE FEMALE TRANSGENDER_MALE TRANSGENDER_FEMALE NOT_KNOWN NOT_APPLICABLE);
 my @AUTH_METHODS = qw(LOCAL LDAP1 LDAP2);
 my @ADDRESS_TARGETS = qw(person department institution);
@@ -402,6 +408,7 @@ sub _resolve_row {
     eval {
         _resolve_values($context,$plan);
         _resolve_records($context,$plan) unless @$errors;
+        _resolve_changes($context,$plan) unless (@$errors or $mode eq 'reset');
         _resolve_user($context,$plan,$mode) unless @$errors;
     };
     if (my $err = $@) {
@@ -430,7 +437,24 @@ sub _resolve_values {
     push(@$errors,"unknown sex '$r->{sex}', valid: " . join(', ',@SEXES)) unless grep { $_ eq $r->{sex}; } @SEXES;
     $plan->{category} = $context->{person_categories}->{$r->{category}}
         or push(@$errors,"unknown person category '$r->{category}', valid: " . _names($context->{person_categories}));
-    push(@$errors,"invalid email '$r->{email}'") unless $r->{email} =~ /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+    # several e-mail addresses (separated by , ; or blanks): all become contact details, the first gets the mails
+    my %seen = ();
+    $plan->{emails} = [ grep { length($_) and not $seen{lc($_)}++; } split(/[\s,;]+/,$r->{email}) ];
+    foreach my $email (@{$plan->{emails}}) {
+        push(@$errors,"invalid email '$email'") unless $email =~ /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+    }
+    $plan->{email} = $plan->{emails}->[0];
+    $plan->{flags} = {};
+    foreach my $column (sort keys %TEAM_MEMBER_FLAG_COLUMNS) {
+        next unless length($r->{$column});
+        if ($YES{lc($r->{$column})}) {
+            $plan->{flags}->{$TEAM_MEMBER_FLAG_COLUMNS{$column}} = 1;
+        } elsif ($NO{lc($r->{$column})}) {
+            $plan->{flags}->{$TEAM_MEMBER_FLAG_COLUMNS{$column}} = 0;
+        } else {
+            push(@$errors,"invalid $column '$r->{$column}' (yes or no)");
+        }
+    }
     if (length($r->{date_of_birth})) {
         $plan->{date_of_birth} = _normalize_date($r->{date_of_birth});
         push(@$errors,"invalid date_of_birth '$r->{date_of_birth}' (yyyy-mm-dd)") unless defined $plan->{date_of_birth};
@@ -478,11 +502,11 @@ sub _resolve_values {
         push(@$errors,"unknown staff contact detail type '$mobile_contact_detail_type' (mobile_contact_detail_type)") unless $context->{mobile_type};
     }
     # the format check of the contact detail types (as ctsms does when saving):
-    foreach my $contact (['email',$context->{email_type}],['mobile',$context->{mobile_type}]) {
-        my ($column,$type) = @$contact;
-        next unless (length($r->{$column}) and $type and length($type->{regExp}));
-        my $matches = eval { $r->{$column} =~ /^(?:$type->{regExp})$/ ? 1 : 0; };
-        push(@$errors,"$column '$r->{$column}' does not match the format of '$type->{name}'") if (defined $matches and not $matches);
+    foreach my $contact ((map { ['email',$_,$context->{email_type}]; } @{$plan->{emails}}),['mobile',$r->{mobile},$context->{mobile_type}]) {
+        my ($column,$value,$type) = @$contact;
+        next unless (length($value) and $type and length($type->{regExp}));
+        my $matches = eval { $value =~ /^(?:$type->{regExp})$/ ? 1 : 0; };
+        push(@$errors,"$column '$value' does not match the format of '$type->{name}'") if (defined $matches and not $matches);
     }
 
     # address:
@@ -564,10 +588,133 @@ sub _resolve_records {
             if $plan->{person}->{department}->{id} != $site_id;
         push(@{$plan->{warnings}},"person $plan->{person}->{id} is not in department '$r->{department}'")
             if ($plan->{department} and (not $plan->{person}->{parent} or $plan->{person}->{parent}->{id} != $plan->{department}->{id}));
-        push(@{$plan->{warnings}},"person $plan->{person}->{id} has the date of birth " . substr($plan->{person}->{dateOfBirth},0,10) . ", not $plan->{date_of_birth}")
-            if (length($plan->{date_of_birth}) and length($plan->{person}->{dateOfBirth}) and substr($plan->{person}->{dateOfBirth},0,10) ne $plan->{date_of_birth});
     }
 
+}
+
+# a re-run updates the existing records: the person (a filled column replaces the value, an empty one keeps it), the
+# team member (role, flag columns) and the addresses (the row's address replaces the one of the address type)
+sub _resolve_changes {
+
+    my ($context,$plan) = @_;
+    my $r = $plan->{record};
+
+    if (my $person = $plan->{person}) {
+        my $in = _staff_in($person);
+        my @changes = ();
+        my $change = sub {
+            my ($label,$key,$old,$new,$old_text,$new_text) = @_;
+            return if (($old // '') eq ($new // ''));
+            $in->{$key} = $new;
+            push(@changes,"$label " . _quote($old_text // $old) . ' -> ' . _quote($new_text // $new));
+        };
+        $change->('prefixed title','prefixedTitle1',$person->{prefixedTitle1},$r->{prefixed_title}) if length($r->{prefixed_title});
+        $change->('postpositioned title','postpositionedTitle1',$person->{postpositionedTitle1},$r->{postpositioned_title}) if length($r->{postpositioned_title});
+        $change->('sex','gender',$in->{gender},$r->{sex});
+        $change->('category','categoryId',$in->{categoryId},$plan->{category}->{id},
+            (ref $person->{category} ? $person->{category}->{nameL10nKey} : undef),$r->{category});
+        if (length($plan->{date_of_birth}) and substr($person->{dateOfBirth} // '',0,10) ne $plan->{date_of_birth}) {
+            $change->('date of birth','dateOfBirth',$person->{dateOfBirth},$plan->{date_of_birth} . ' 00:00:00',
+                substr($person->{dateOfBirth} // '',0,10),$plan->{date_of_birth});
+        }
+        if (@changes) {
+            $plan->{person_in} = $in;
+            $plan->{person_changes} = \@changes;
+        }
+
+        my ($member) = grep { $_->{trial}->{id} == $plan->{trial}->{id}; }
+            @{_get_all(sub { return CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_trialmemberships($person->{id},shift); })};
+        if ($member) {
+            $plan->{member} = $member;
+            my $member_in = _team_member_in($member);
+            my @member_changes = ();
+            if ($member_in->{roleId} != $plan->{role}->{id}) {
+                push(@member_changes,'role ' . _quote(ref $member->{role} ? $member->{role}->{nameL10nKey} : $member_in->{roleId}) . ' -> ' . _quote($plan->{role}->{nameL10nKey}));
+                $member_in->{roleId} = $plan->{role}->{id};
+            }
+            foreach my $flag (sort keys %{$plan->{flags}}) {
+                next if (_is_true($member_in->{$flag}) == $plan->{flags}->{$flag});
+                $member_in->{$flag} = _json_bool($plan->{flags}->{$flag});
+                push(@member_changes,"$flag " . ($plan->{flags}->{$flag} ? 'on' : 'off'));
+            }
+            if (@member_changes) {
+                $plan->{member_in} = $member_in;
+                $plan->{member_changes} = \@member_changes;
+            }
+        }
+    }
+
+    # addresses of existing records:
+    $plan->{address_changes} = {};
+    foreach my $target (@{$plan->{address_targets}}) {
+        my $staff = $plan->{$target eq 'person' ? 'person' : ($target eq 'department' ? 'department' : 'institution')};
+        next unless $staff;
+        my $addresses = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_addresses($staff->{id},{ page_size => $page_size, page_num => 1, total_count_expected => 0, });
+        my ($address) = grep { $_->{type}->{id} == $context->{address_type}->{id}; } @{$addresses // []};
+        next unless $address;
+        my $in = _address_in($address);
+        my %new = _address_values($r);
+        my @changes = ();
+        foreach my $key (sort keys %new) {
+            next if (($in->{$key} // '') eq ($new{$key} // ''));
+            push(@changes,"$key " . _quote($in->{$key}) . ' -> ' . _quote($new{$key}));
+            $in->{$key} = $new{$key};
+        }
+        $plan->{address_changes}->{$target} = { address => $address, in => $in, changes => \@changes, };
+    }
+
+}
+
+sub _quote {
+    my ($value) = @_;
+    return (length($value // '') ? "'$value'" : 'empty');
+}
+
+# the *InVOs of existing records (as the editors' copy*OutToIn):
+sub _staff_in {
+    my ($out) = @_;
+    my %in = map { $_ => $out->{$_}; } qw(id version citizenship dateOfBirth firstName lastName organisationName cvOrganisationName
+        postpositionedTitle1 postpositionedTitle2 postpositionedTitle3 prefixedTitle1 prefixedTitle2 prefixedTitle3 cvAcademicTitle maxOverlappingShifts);
+    $in{$_} = _json_bool($out->{$_}) foreach qw(allocatable employee supervisor person);
+    $in{categoryId} = (ref $out->{category} ? $out->{category}->{id} : undef);
+    $in{departmentId} = (ref $out->{department} ? $out->{department}->{id} : undef);
+    $in{parentId} = (ref $out->{parent} ? $out->{parent}->{id} : undef);
+    $in{gender} = (ref $out->{gender} ? $out->{gender}->{sex} : $out->{gender});
+    return \%in;
+}
+
+sub _team_member_in {
+    my ($out) = @_;
+    my %in = (id => $out->{id}, version => $out->{version}, roleId => $out->{role}->{id}, trialId => $out->{trial}->{id}, staffId => $out->{staff}->{id});
+    $in{$_} = _json_bool($out->{$_}) foreach qw(access sign resolve verify ecrfEntry ecrfDesign notifyTimelineEvent notifyEcrfValidatedStatus
+        notifyEcrfReviewStatus notifyEcrfVerifiedStatus notifyEcrfFieldStatus notifyOther);
+    return \%in;
+}
+
+sub _address_in {
+    my ($out) = @_;
+    my %in = map { $_ => $out->{$_}; } qw(id version careOf cityName countryName doorNumber entrance houseNumber streetName zipCode province);
+    $in{$_} = _json_bool($out->{$_}) foreach qw(afnus cv deliver);
+    $in{staffId} = $out->{staff}->{id};
+    $in{typeId} = $out->{type}->{id};
+    return \%in;
+}
+
+# the address fields of a row (empty columns are empty fields):
+sub _address_values {
+    my ($r) = @_;
+    my %values = (
+        streetName => $r->{street},
+        houseNumber => $r->{house_number},
+        entrance => $r->{entrance},
+        doorNumber => $r->{door_number},
+        zipCode => $r->{zip_code},
+        cityName => $r->{city},
+        province => $r->{province},
+        countryName => (length($r->{country}) ? $r->{country} : $default_country),
+    );
+    $values{$_} = undef foreach grep { not length($values{$_} // ''); } keys %values;
+    return %values;
 }
 
 sub _candidates {
@@ -733,6 +880,12 @@ sub _describe_plan {
         $describe->('institution',$plan->{institution},$r->{institution}),
         $describe->('department',$plan->{department},$r->{department}),
         $describe->('person',$plan->{person},$r->{first_name} . ' ' . $r->{last_name}),
+        ($plan->{person_changes} ? 'person update: ' . join(', ',@{$plan->{person_changes}}) : ()),
+        ($plan->{member} ? 'team member ' . $plan->{member}->{id} . ($plan->{member_changes} ? ' update: ' . join(', ',@{$plan->{member_changes}}) : ' unchanged')
+            : 'team member new (' . $plan->{role}->{nameL10nKey} . join('',map { ", $_ " . ($plan->{flags}->{$_} ? 'on' : 'off'); } sort keys %{$plan->{flags}}) . ')'),
+        (map { my $c = $plan->{address_changes}->{$_}; @{$c->{changes}} ? "$_ address update: " . join(', ',@{$c->{changes}}) : "$_ address unchanged"; }
+            grep { exists $plan->{address_changes}->{$_}; } @{$plan->{address_targets}}),
+        (map { "$_ address new"; } grep { not exists $plan->{address_changes}->{$_}; } @{$plan->{address_targets}}),
         ($plan->{user} ? "user '$plan->{user}->{name}' exists" . ($plan->{incomplete} ? ' without password (completed)' : '')
             : "user '$plan->{username}' new ($plan->{auth_method}" . ($plan->{parent} ? ", below '$plan->{parent}->{name}'" : ', no parent') . ')'),
         ($plan->{set_password} ? 'password settings from the ' . $plan->{password_from} . ', 2FA: ' . ($plan->{otp_type} // 'off') : 'no new password'),
@@ -782,23 +935,40 @@ sub _apply_row {
                 parentId => $plan->{department}->{id},
             });
             push(@$actions,"person $plan->{person}->{id} created");
+        } elsif ($plan->{person_in}) {
+            $plan->{person} = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::update_item(_nulls($plan->{person_in}));
+            push(@$actions,"person $plan->{person}->{id} updated: " . join(', ',@{$plan->{person_changes}}));
         } else {
             push(@$actions,"person $plan->{person}->{id} reused");
         }
 
-        # contact details (notify for the e-mail/SMS one-time codes):
+        # contact details (notify for the e-mail/SMS one-time codes, the first e-mail address):
         my $contacts = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_contactdetailvalues($plan->{person}->{id},{ page_size => $page_size, page_num => 1, total_count_expected => 0, });
-        _set_contact($plan,$contacts,$context->{email_type},$r->{email},(defined $plan->{otp_type} and $plan->{otp_type} eq 'EMAIL'),'e-mail',$email_notify);
+        for (my $i = 0; $i < scalar @{$plan->{emails}}; $i++) {
+            _set_contact($plan,$contacts,$context->{email_type},$plan->{emails}->[$i],($i == 0 and defined $plan->{otp_type} and $plan->{otp_type} eq 'EMAIL'),
+                "e-mail $plan->{emails}->[$i]",$email_notify);
+        }
         _set_contact($plan,$contacts,$context->{mobile_type},$r->{mobile},(defined $plan->{otp_type} and $plan->{otp_type} eq 'SMS'),'mobile') if length($r->{mobile});
 
         # addresses:
         foreach my $target (@{$plan->{address_targets}}) {
-            _add_address($context,$plan,($target eq 'person' ? $plan->{person} : ($target eq 'department' ? $plan->{department} : $plan->{institution})),$target);
+            if (my $change = $plan->{address_changes}->{$target}) {
+                if (@{$change->{changes}}) {
+                    CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::StaffAddress::update_item($change->{in});
+                    push(@$actions,"$target address $change->{address}->{id} updated: " . join(', ',@{$change->{changes}}));
+                } else {
+                    push(@$actions,"$target address exists");
+                }
+            } else {
+                _add_address($context,$plan,($target eq 'person' ? $plan->{person} : ($target eq 'department' ? $plan->{department} : $plan->{institution})),$target);
+            }
         }
 
         # team member:
-        my $memberships = _get_all(sub { return CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_trialmemberships($plan->{person}->{id},shift); });
-        if (grep { $_->{trial}->{id} == $plan->{trial}->{id}; } @$memberships) {
+        if ($plan->{member_in}) {
+            CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::TeamMember::update_item($plan->{member_in});
+            push(@$actions,"team member $plan->{member}->{id} updated: " . join(', ',@{$plan->{member_changes}}));
+        } elsif ($plan->{member}) {
             push(@$actions,'already a team member');
         } else {
             my $defaults = ($context->{team_member_defaults}->{$plan->{trial}->{id}} //=
@@ -808,6 +978,7 @@ sub _apply_row {
                 trialId => $plan->{trial}->{id},
                 staffId => $plan->{person}->{id},
                 roleId => $plan->{role}->{id},
+                (map { $_ => _json_bool($plan->{flags}->{$_}); } keys %{$plan->{flags}}),
             });
             push(@$actions,"team member $member->{id} added");
         }
@@ -1013,7 +1184,7 @@ sub _build_mail {
         ldap_account_label => $ldap_account_label,
         sender_first_name => $context->{sender_first_name},
         signature_email => $signature_email,
-        email => $r->{email},
+        email => $plan->{email},
         mobile => $r->{mobile},
         two_factor_hint => $two_factor_hint,
     );
@@ -1026,7 +1197,7 @@ sub _build_mail {
     }
     return {
         rownum => $plan->{rownum},
-        to => $r->{email},
+        to => $plan->{email},
         subject => $subject,
         text => $text,
     };
