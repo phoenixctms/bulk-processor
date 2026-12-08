@@ -36,6 +36,7 @@ use CTSMS::BulkProcessor::LogError qw(
 
 use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SearchService::Criteria qw();
 use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SearchService::Criterion qw();
+use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::EntityItems qw();
 
 use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::CriterionTie qw();
 use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::CriterionRestriction qw();
@@ -107,7 +108,7 @@ tie(%criterion_out_to_excel_map, 'Tie::IxHash',
             my $value_type = $property->{valueType};
             if ($value_type) {
                 if ($value_type eq $LONG or $value_type eq $LONG_HASH) {
-                    return $criterion_out->{longValue};
+                    return _get_long_value_out($property,$criterion_out->{longValue});
                 } elsif ($value_type eq $FLOAT or $value_type eq $FLOAT_HASH) {
                     return $criterion_out->{floatValue};
                 } elsif ($value_type eq $STRING or $value_type eq $STRING_HASH) {
@@ -127,6 +128,41 @@ tie(%criterion_out_to_excel_map, 'Tie::IxHash',
         }
     },
 );
+
+# entity name -> { id -> name key }, or undef if the entity has no item list
+my %entity_name_keys = ();
+
+sub _get_long_value_out {
+    my ($property,$id) = @_;
+    # the name key of a reference entity (course category, trial status, site, ...)
+    # instead of its id, which differs between installations; the import resolves it
+    return $id unless (defined $id and length($property->{entityName}));
+    my $entity_name = $property->{entityName};
+    unless (exists $entity_name_keys{$entity_name}) {
+        my $items;
+        eval {
+            $items = CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::EntityItems::get_all_items($entity_name);
+        };
+        if (not $@ and defined $items and ref $items eq 'ARRAY') {
+            my %keys = ();
+            my %count = ();
+            foreach my $item (@$items) {
+                next unless (defined $item->{id} and length($item->{nameL10nKey}));
+                $keys{$item->{id}} = $item->{nameL10nKey};
+                $count{lc($item->{nameL10nKey})} += 1;
+            }
+            # a key that is not unique, or one made of digits, could not be imported again
+            foreach my $item_id (keys %keys) {
+                delete $keys{$item_id} if ($count{lc($keys{$item_id})} > 1 or $keys{$item_id} =~ /^-?\d+$/);
+            }
+            $entity_name_keys{$entity_name} = \%keys;
+        } else {
+            $entity_name_keys{$entity_name} = undef;
+        }
+    }
+    my $keys = $entity_name_keys{$entity_name};
+    return (defined $keys and exists $keys->{$id}) ? $keys->{$id} : $id;
+}
 
 #### import:
 sub _get_criteria_in {
