@@ -140,6 +140,7 @@ my @SEXES = qw(MALE FEMALE TRANSGENDER_MALE TRANSGENDER_FEMALE NOT_KNOWN NOT_APP
 my @AUTH_METHODS = qw(LOCAL LDAP1 LDAP2);
 my @ADDRESS_TARGETS = qw(person department institution);
 my $NO_OTP = 'NONE';
+my $NEVER_EXPIRES = 'NEVER';
 my $comment_char = '#';
 my $page_size = 100;
 
@@ -425,9 +426,12 @@ sub _resolve_values {
     my $r = $plan->{record};
     my $errors = $plan->{errors};
 
-    foreach my $column (qw(site first_name last_name sex category email institution department)) {
+    foreach my $column (qw(site first_name last_name sex category email)) {
         push(@$errors,"$column missing") unless length($r->{$column});
     }
+    # organisations are optional: none (the person gets no parent organisation), the institution only (the person goes
+    # below the institution) or both
+    push(@$errors,'department without institution') if (length($r->{department}) and not length($r->{institution}));
     return if @$errors;
 
     $plan->{site} = $context->{departments}->{$r->{site}}
@@ -486,7 +490,7 @@ sub _resolve_values {
             unless ($r->{otp_type} eq $NO_OTP or exists $context->{otp_types}->{$r->{otp_type}});
     }
     if (length($r->{password_validity})) {
-        push(@$errors,"invalid password_validity '$r->{password_validity}' (a period such as YEAR, or a number of days)")
+        push(@$errors,"invalid password_validity '$r->{password_validity}' (a period such as YEAR, a number of days, or $NEVER_EXPIRES)")
             unless $r->{password_validity} =~ /^(\d+|[A-Z_]+)$/;
     }
     $plan->{role} = $context->{roles}->{length($r->{role}) ? $r->{role} : ($default_role // '')}
@@ -514,6 +518,7 @@ sub _resolve_values {
         push(@$errors,'address_for missing') unless @targets;
         foreach my $target (@targets) {
             push(@$errors,"unknown address_for '$target', valid: " . join(', ',@ADDRESS_TARGETS)) unless grep { $_ eq $target; } @ADDRESS_TARGETS;
+            push(@$errors,"address_for '$target' needs the $target column") if ($target =~ /^(institution|department)$/ and not length($r->{$target}));
         }
         foreach my $column (qw(street house_number zip_code city)) {
             push(@$errors,"address: $column missing") unless length($r->{$column});
@@ -553,20 +558,20 @@ sub _resolve_records {
     my $errors = $plan->{errors};
     my $site_id = $plan->{site}->{id};
 
-    # institution and department: duplicates in the site only
-    my @institutions = grep { not $_->{person} and $_->{department}->{id} == $site_id; }
+    # institution and department (optional): duplicates in the site only
+    my @institutions = (not length($r->{institution})) ? () : grep { not $_->{person} and $_->{department}->{id} == $site_id; }
         @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_organisation_duplicates($r->{institution})};
     if (scalar @institutions > 1) {
         push(@$errors,"several institutions like '$r->{institution}' in the site: " . _candidates(\@institutions));
     } elsif (scalar @institutions == 1) {
         $plan->{institution} = $institutions[0];
-    } else {
+    } elsif (length($r->{institution})) {
         push(@$errors,'institution_category is not configured') unless length($institution_category);
     }
     # (the duplicate check returns the records without their parent: load the candidates of the site)
     # a department anywhere below the institution (the institution can be the topmost organisation, e.g. in the export
     # of the team member tab); a new department goes directly below the institution
-    my @departments = grep { _is_below($context,$_,$plan->{institution}->{id}); }
+    my @departments = (not length($r->{department})) ? () : grep { _is_below($context,$_,$plan->{institution}->{id}); }
         map { CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_item($_->{id}); }
         grep { not $_->{person} and $_->{department}->{id} == $site_id and $plan->{institution}; }
         @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_organisation_duplicates($r->{department})};
@@ -574,7 +579,7 @@ sub _resolve_records {
         push(@$errors,"several departments like '$r->{department}' in the institution: " . _candidates(\@departments));
     } elsif (scalar @departments == 1) {
         $plan->{department} = $departments[0];
-    } else {
+    } elsif (length($r->{department})) {
         push(@$errors,'department_category is not configured') unless length($department_category);
     }
 
@@ -587,8 +592,9 @@ sub _resolve_records {
         $plan->{person} = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_item($persons[0]->{id});
         push(@{$plan->{warnings}},"person $plan->{person}->{id} is in site '$plan->{person}->{department}->{nameL10nKey}'")
             if $plan->{person}->{department}->{id} != $site_id;
-        push(@{$plan->{warnings}},"person $plan->{person}->{id} is not in department '$r->{department}'")
-            if ($plan->{department} and (not $plan->{person}->{parent} or $plan->{person}->{parent}->{id} != $plan->{department}->{id}));
+        my $organisation = $plan->{department} // $plan->{institution};
+        push(@{$plan->{warnings}},"person $plan->{person}->{id} is not in " . ($plan->{department} ? "department '$r->{department}'" : "institution '$r->{institution}'"))
+            if ($organisation and (not $plan->{person}->{parent} or $plan->{person}->{parent}->{id} != $organisation->{id}));
     }
 
 }
@@ -863,6 +869,12 @@ sub _resolve_password {
 
 sub _set_validity {
     my ($in,$validity) = @_;
+    if ($validity eq $NEVER_EXPIRES) {
+        $in->{expires} = \0;
+        $in->{validityPeriod} = undef;
+        $in->{validityPeriodDays} = undef;
+        return;
+    }
     $in->{expires} = \1;
     if ($validity =~ /^\d+$/) {
         $in->{validityPeriod} = 'EXPLICIT';
@@ -891,8 +903,8 @@ sub _describe_plan {
         return $item ? "$label $item->{id} reused" : "$label '$name' new";
     };
     push(@{$plan->{actions}},
-        $describe->('institution',$plan->{institution},$r->{institution}),
-        $describe->('department',$plan->{department},$r->{department}),
+        (length($r->{institution}) ? $describe->('institution',$plan->{institution},$r->{institution}) : 'no institution'),
+        (length($r->{department}) ? $describe->('department',$plan->{department},$r->{department}) : 'no department'),
         $describe->('person',$plan->{person},$r->{first_name} . ' ' . $r->{last_name}),
         ($plan->{person_changes} ? 'person update: ' . join(', ',@{$plan->{person_changes}}) : ()),
         ($plan->{member} ? 'team member ' . $plan->{member}->{id} . ($plan->{member_changes} ? ' update: ' . join(', ',@{$plan->{member_changes}}) : ' unchanged')
@@ -916,7 +928,7 @@ sub _apply_row {
 
     if ($mode eq 'create') {
         # institution, department, person:
-        unless ($plan->{institution}) {
+        if (length($r->{institution}) and not $plan->{institution}) {
             $plan->{institution} = _add_staff($context,{
                 person => \0,
                 organisationName => $r->{institution},
@@ -925,7 +937,7 @@ sub _apply_row {
             });
             push(@$actions,"institution $plan->{institution}->{id} created");
         }
-        unless ($plan->{department}) {
+        if (length($r->{department}) and not $plan->{department}) {
             $plan->{department} = _add_staff($context,{
                 person => \0,
                 organisationName => $r->{department},
@@ -946,7 +958,7 @@ sub _apply_row {
                 gender => $r->{sex},
                 categoryId => $plan->{category}->{id},
                 departmentId => $plan->{site}->{id},
-                parentId => $plan->{department}->{id},
+                parentId => ($plan->{department} // $plan->{institution} // {})->{id},
             });
             push(@$actions,"person $plan->{person}->{id} created");
         } elsif ($plan->{person_in}) {
