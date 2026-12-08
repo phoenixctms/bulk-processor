@@ -1082,19 +1082,20 @@ sub _json_bool {
 # $notify: required (one-time codes): an existing contact is set to notify too; $notify_new: a new contact notifies
 sub _set_contact {
     my ($plan,$contacts,$type,$value,$notify,$label,$notify_new) = @_;
-    my $normalized = lc($value);
-    $normalized =~ s/\s+//g;
+    my $normalized = _normalize_contact($type,$value);
+    # an existing e-mail address/phone number counts whatever its contact detail type (e.g. a business phone number for the mobile column)
     foreach my $contact (@{$contacts // []}) {
-        next unless $contact->{type}->{id} == $type->{id};
-        my $existing = lc($contact->{value} // '');
-        $existing =~ s/\s+//g;
-        next unless $existing eq $normalized;
+        next unless ($contact->{type}->{id} == $type->{id}
+            or (_is_true($type->{email}) and _is_true($contact->{type}->{email}))
+            or (_is_true($type->{phone}) and _is_true($contact->{type}->{phone})));
+        next unless _normalize_contact($type,$contact->{value}) eq $normalized;
+        $label .= " ($contact->{type}->{nameL10nKey})" if $contact->{type}->{id} != $type->{id};
         if ($notify and not _is_true($contact->{notify})) {
             CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::StaffContactDetailValue::update_item({
                 id => $contact->{id},
                 version => $contact->{version},
                 staffId => $plan->{person}->{id},
-                typeId => $type->{id},
+                typeId => $contact->{type}->{id},
                 value => $contact->{value},
                 comment => $contact->{comment},
                 na => _json_bool($contact->{na}),
@@ -1114,6 +1115,15 @@ sub _set_contact {
         notify => (($notify or $notify_new or _is_true($type->{notifyPreset})) ? \1 : \0),
     });
     push(@{$plan->{actions}},"$label $contact->{id} added");
+}
+
+# compare e-mail addresses case-insensitive without blanks, phone numbers also without separators (as core's SMS recipients)
+sub _normalize_contact {
+    my ($type,$value) = @_;
+    my $normalized = lc($value // '');
+    $normalized =~ s/\s+//g;
+    $normalized =~ s/[\-\/().]//g if _is_true($type->{phone});
+    return $normalized;
 }
 
 sub _add_address {
