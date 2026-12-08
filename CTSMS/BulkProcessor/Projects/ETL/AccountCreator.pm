@@ -206,6 +206,7 @@ sub _process_file {
                 push(@{$plan->{errors}},$err);
             }
         }
+        _commit_member($context,$plan,$mode) if (not @{$plan->{errors}} or $plan->{member_written});
         if (@{$plan->{errors}}) {
             $refused_count++;
             scriptwarn("row $row->{rownum}: " . join('; ',@{$plan->{errors}})
@@ -633,11 +634,20 @@ sub _resolve_changes {
         }
 
         # a person can be a team member of a trial several times with different roles: the membership with the row's role,
-        # else the only one not taken by an earlier row of the file (a role change); all taken: a new membership (another role)
+        # else the only one not taken by an earlier row of the file (a role change); all taken: a new membership (another role).
+        # Roles as the earlier ok rows of the file left them (a check run does not write, see _commit_member).
         my @members = grep { $_->{trial}->{id} == $plan->{trial}->{id}; }
             @{_get_all(sub { return CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_trialmemberships($person->{id},shift); })};
-        my ($member) = grep { ref $_->{role} and $_->{role}->{id} == $plan->{role}->{id}; } @members;
-        unless ($member) {
+        my $role_of = sub {
+            my $m = shift;
+            return $context->{member_roles}->{$m->{id}} if exists $context->{member_roles}->{$m->{id}};
+            return (ref $m->{role} ? $m->{role}->{id} : undef);
+        };
+        my ($member) = grep { ($role_of->($_) // 0) == $plan->{role}->{id}; } @members;
+        if (not $member and $context->{planned_members}->{join(':',$person->{id},$plan->{trial}->{id},$plan->{role}->{id})}) {
+            # check run: an earlier row adds this membership
+            $plan->{member_planned} = 1;
+        } elsif (not $member) {
             my @free = grep { not $context->{taken_members}->{$_->{id}}; } @members;
             if (scalar @free == 1) {
                 $member = $free[0];
@@ -647,9 +657,9 @@ sub _resolve_changes {
             }
         }
         if ($member) {
-            $context->{taken_members}->{$member->{id}} = 1;
             $plan->{member} = $member;
             my $member_in = _team_member_in($member);
+            $member_in->{roleId} = $role_of->($member) if exists $context->{member_roles}->{$member->{id}};
             my @member_changes = ();
             if ($member_in->{roleId} != $plan->{role}->{id}) {
                 push(@member_changes,'role ' . _quote(ref $member->{role} ? $member->{role}->{nameL10nKey} : $member_in->{roleId}) . ' -> ' . _quote($plan->{role}->{nameL10nKey}));
@@ -891,6 +901,19 @@ sub _resolve_password {
 
 }
 
+# the membership of a row for the later rows of the file: taken (no role change by a later row) with the row's role; a
+# check run also remembers a planned new membership of an existing person
+sub _commit_member {
+    my ($context,$plan,$mode) = @_;
+    return unless ($plan->{trial} and $plan->{role});
+    if ($plan->{member}) {
+        $context->{taken_members}->{$plan->{member}->{id}} = 1;
+        $context->{member_roles}->{$plan->{member}->{id}} = $plan->{role}->{id};
+    } elsif ($mode eq 'check' and $plan->{person} and $plan->{person}->{id} and not $plan->{member_planned}) {
+        $context->{planned_members}->{join(':',$plan->{person}->{id},$plan->{trial}->{id},$plan->{role}->{id})} = 1;
+    }
+}
+
 sub _set_validity {
     my ($in,$validity) = @_;
     if ($validity eq $NEVER_EXPIRES) {
@@ -932,6 +955,7 @@ sub _describe_plan {
         $describe->('person',$plan->{person},$r->{first_name} . ' ' . $r->{last_name}),
         ($plan->{person_changes} ? 'person update: ' . join(', ',@{$plan->{person_changes}}) : ()),
         ($plan->{member} ? 'team member ' . $plan->{member}->{id} . ($plan->{member_changes} ? ' update: ' . join(', ',@{$plan->{member_changes}}) : ' unchanged')
+            : $plan->{member_planned} ? 'team member added by an earlier row'
             : 'team member new (' . $plan->{role}->{nameL10nKey} . join('',map { ", $_ " . ($plan->{flags}->{$_} ? 'on' : 'off'); } sort keys %{$plan->{flags}}) . ')'),
         (map { my $c = $plan->{address_changes}->{$_}; @{$c->{changes}} ? "$_ address update: " . join(', ',@{$c->{changes}}) : "$_ address unchanged"; }
             grep { exists $plan->{address_changes}->{$_}; } @{$plan->{address_targets}}),
@@ -1017,6 +1041,7 @@ sub _apply_row {
         # team member:
         if ($plan->{member_in}) {
             CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::TeamMember::update_item($plan->{member_in});
+            $plan->{member_written} = 1;
             push(@$actions,"team member $plan->{member}->{id} updated: " . join(', ',@{$plan->{member_changes}}));
         } elsif ($plan->{member}) {
             push(@$actions,'already a team member');
@@ -1030,7 +1055,8 @@ sub _apply_row {
                 roleId => $plan->{role}->{id},
                 (map { $_ => _json_bool($plan->{flags}->{$_}); } keys %{$plan->{flags}}),
             });
-            $context->{taken_members}->{$member->{id}} = 1;
+            $plan->{member} = $member;
+            $plan->{member_written} = 1;
             push(@$actions,"team member $member->{id} added");
         }
 
