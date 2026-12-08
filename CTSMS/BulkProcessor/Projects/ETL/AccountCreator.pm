@@ -429,9 +429,8 @@ sub _resolve_values {
     foreach my $column (qw(site first_name last_name sex category email)) {
         push(@$errors,"$column missing") unless length($r->{$column});
     }
-    # organisations are optional: none (the person gets no parent organisation), the institution only (the person goes
-    # below the institution) or both
-    push(@$errors,'department without institution') if (length($r->{department}) and not length($r->{institution}));
+    # organisations are optional: none (the person gets no parent organisation), one level (institution or department
+    # only: the person goes below it) or both
     return if @$errors;
 
     $plan->{site} = $context->{departments}->{$r->{site}}
@@ -571,13 +570,14 @@ sub _resolve_records {
     }
     # (the duplicate check returns the records without their parent: load the candidates of the site)
     # a department anywhere below the institution (the institution can be the topmost organisation, e.g. in the export
-    # of the team member tab); a new department goes directly below the institution
-    my @departments = (not length($r->{department})) ? () : grep { _is_below($context,$_,$plan->{institution}->{id}); }
+    # of the team member tab); a new department goes directly below the institution. Without an institution: a top-level
+    # organisation of the site (one level only), a new department gets no parent.
+    my @departments = (not length($r->{department})) ? () : grep { length($r->{institution}) ? _is_below($context,$_,$plan->{institution}->{id}) : not $_->{parent}; }
         map { CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_item($_->{id}); }
-        grep { not $_->{person} and $_->{department}->{id} == $site_id and $plan->{institution}; }
+        grep { not $_->{person} and $_->{department}->{id} == $site_id and ($plan->{institution} or not length($r->{institution})); }
         @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_organisation_duplicates($r->{department})};
     if (scalar @departments > 1) {
-        push(@$errors,"several departments like '$r->{department}' in the institution: " . _candidates(\@departments));
+        push(@$errors,"several departments like '$r->{department}' " . (length($r->{institution}) ? 'in the institution' : 'without a parent in the site') . ': ' . _candidates(\@departments));
     } elsif (scalar @departments == 1) {
         $plan->{department} = $departments[0];
     } elsif (length($r->{department})) {
@@ -836,7 +836,7 @@ sub _resolve_password {
     my $in = _vo_in($new_password);
     $in->{password} = $new_password->{password};
     # an existing user (reset_password): its own current password first, as the password tab presets it
-    my $ancestor = ($plan->{user} and not $plan->{incomplete}) ? $plan->{user} : $plan->{parent};
+    my $ancestor = $plan->{ldap} ? undef : (($plan->{user} and not $plan->{incomplete}) ? $plan->{user} : $plan->{parent});
     my $ancestor_password = undef;
     my %visited = ();
     while ($ancestor and not $visited{$ancestor->{id}}++) {
@@ -846,7 +846,14 @@ sub _resolve_password {
         my $user = CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::get_item($ancestor->{id});
         $ancestor = $user->{parent};
     }
-    if ($ancestor_password) {
+    if ($plan->{ldap}) {
+        # LDAP: the presets of the password tab (the UI defaults) only; core checks no expiry or logon limits of an LDAP
+        # user's local password (2FA does apply)
+        $plan->{password_from} = 'presets (LDAP)';
+        foreach my $column (qw(otp_type password_validity)) {
+            push(@{$plan->{warnings}},"$column ignored for an LDAP user (password presets)") if length($r->{$column});
+        }
+    } elsif ($ancestor_password) {
         foreach my $setting (@PASSWORD_SETTINGS) {
             my $value = $ancestor_password->{$setting};
             $value = $value->{period} if ($setting eq 'validityPeriod' and ref $value);
@@ -861,10 +868,10 @@ sub _resolve_password {
         $in->{otpType} = $otp_type if length($otp_type);
         $plan->{password_from} = 'settings';
     }
-    if (length($r->{password_validity})) {
+    if (length($r->{password_validity}) and not $plan->{ldap}) {
         _set_validity($in,$r->{password_validity});
     }
-    if (length($r->{otp_type})) {
+    if (length($r->{otp_type}) and not $plan->{ldap}) {
         if ($r->{otp_type} eq $NO_OTP) {
             $in->{enable2fa} = \0;
         } else {
@@ -960,7 +967,7 @@ sub _apply_row {
                 organisationName => $r->{department},
                 categoryId => $context->{organisation_categories}->{$department_category}->{id},
                 departmentId => $plan->{site}->{id},
-                parentId => $plan->{institution}->{id},
+                parentId => ($plan->{institution} // {})->{id},
             });
             push(@$actions,"department $plan->{department}->{id} created");
         }
