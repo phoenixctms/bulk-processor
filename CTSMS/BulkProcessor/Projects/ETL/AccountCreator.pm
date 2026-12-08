@@ -437,13 +437,12 @@ sub _resolve_values {
     push(@$errors,"unknown sex '$r->{sex}', valid: " . join(', ',@SEXES)) unless grep { $_ eq $r->{sex}; } @SEXES;
     $plan->{category} = $context->{person_categories}->{$r->{category}}
         or push(@$errors,"unknown person category '$r->{category}', valid: " . _names($context->{person_categories}));
-    # several e-mail addresses (separated by , ; or blanks): all become contact details, the first gets the mails
+    # several e-mail addresses (separated by , ; or blanks): all become contact details and get the mails and e-mail codes
     my %seen = ();
     $plan->{emails} = [ grep { length($_) and not $seen{lc($_)}++; } split(/[\s,;]+/,$r->{email}) ];
     foreach my $email (@{$plan->{emails}}) {
         push(@$errors,"invalid email '$email'") unless $email =~ /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
     }
-    $plan->{email} = $plan->{emails}->[0];
     $plan->{flags} = {};
     foreach my $column (sort keys %TEAM_MEMBER_FLAG_COLUMNS) {
         next unless length($r->{$column});
@@ -942,10 +941,10 @@ sub _apply_row {
             push(@$actions,"person $plan->{person}->{id} reused");
         }
 
-        # contact details (notify for the e-mail/SMS one-time codes, the first e-mail address):
+        # contact details (notify for the e-mail/SMS one-time codes, every e-mail address):
         my $contacts = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_contactdetailvalues($plan->{person}->{id},{ page_size => $page_size, page_num => 1, total_count_expected => 0, });
         for (my $i = 0; $i < scalar @{$plan->{emails}}; $i++) {
-            _set_contact($plan,$contacts,$context->{email_type},$plan->{emails}->[$i],($i == 0 and defined $plan->{otp_type} and $plan->{otp_type} eq 'EMAIL'),
+            _set_contact($plan,$contacts,$context->{email_type},$plan->{emails}->[$i],(defined $plan->{otp_type} and $plan->{otp_type} eq 'EMAIL'),
                 "e-mail $plan->{emails}->[$i]",$email_notify);
         }
         _set_contact($plan,$contacts,$context->{mobile_type},$r->{mobile},(defined $plan->{otp_type} and $plan->{otp_type} eq 'SMS'),'mobile') if length($r->{mobile});
@@ -1184,7 +1183,7 @@ sub _build_mail {
         ldap_account_label => $ldap_account_label,
         sender_first_name => $context->{sender_first_name},
         signature_email => $signature_email,
-        email => $plan->{email},
+        email => join(', ',@{$plan->{emails}}),
         mobile => $r->{mobile},
         two_factor_hint => $two_factor_hint,
     );
@@ -1197,7 +1196,7 @@ sub _build_mail {
     }
     return {
         rownum => $plan->{rownum},
-        to => $plan->{email},
+        to => join(', ',@{$plan->{emails}}),
         subject => $subject,
         text => $text,
     };
