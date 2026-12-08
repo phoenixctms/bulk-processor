@@ -847,12 +847,10 @@ sub _resolve_password {
         $ancestor = $user->{parent};
     }
     if ($plan->{ldap}) {
-        # LDAP: the presets of the password tab (the UI defaults) only; core checks no expiry or logon limits of an LDAP
-        # user's local password (2FA does apply)
+        # LDAP: the presets of the password tab (the UI defaults) and the row's otp_type (2FA applies to LDAP users); core
+        # checks no expiry or logon limits of an LDAP user's local password
         $plan->{password_from} = 'presets (LDAP)';
-        foreach my $column (qw(otp_type password_validity)) {
-            push(@{$plan->{warnings}},"$column ignored for an LDAP user (password presets)") if length($r->{$column});
-        }
+        push(@{$plan->{warnings}},'password_validity ignored for an LDAP user (password presets)') if length($r->{password_validity});
     } elsif ($ancestor_password) {
         foreach my $setting (@PASSWORD_SETTINGS) {
             my $value = $ancestor_password->{$setting};
@@ -871,7 +869,7 @@ sub _resolve_password {
     if (length($r->{password_validity}) and not $plan->{ldap}) {
         _set_validity($in,$r->{password_validity});
     }
-    if (length($r->{otp_type}) and not $plan->{ldap}) {
+    if (length($r->{otp_type})) {
         if ($r->{otp_type} eq $NO_OTP) {
             $in->{enable2fa} = \0;
         } else {

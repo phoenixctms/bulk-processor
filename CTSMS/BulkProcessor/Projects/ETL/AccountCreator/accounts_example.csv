@@ -5,13 +5,13 @@
 # sign, verify: team member flags (yes/no); empty: the presets of the trial for a new team member, unchanged for an existing one
 # institution, department: optional; both empty: no parent organisation, one of them only: the person goes below it (one level)
 # password_validity: a period (YEAR, ...), a number of days, or NEVER (the password does not expire)
-# otp_type, password_validity: local users only; an LDAP user gets the presets of the password tab
+# LDAP users: the password settings of the password tab presets (no expiry check for LDAP), otp_type applies; the local password is ldap_local_password
 # a re-run updates existing records: person (filled title, sex, date of birth, category columns), team member (role, sign, verify), address
 # fictitious people; replace site, category, role and trial with the keys and names of your installation
 # local user, password settings from the parent user, address on the department org, team member signs:
 "my_department";"Dr.";"Anna";"Beispiel";;"1985-03-12";"FEMALE";"physician";"anna.beispiel@example.org";;"Beispiel Universität";"Klinik für Innere Medizin";"TZ-TEST";;;;;"principal_investigator";;"LOCAL";;"department";"Auenbruggerplatz";"2";;;"8036";"Graz";;"AUSTRIA";"yes"
-# LDAP user, same orgs (reused), Swedish user language, password presets, two e-mail addresses, no address:
-"my_department";;"René";"Muster";"MSc";;"MALE";"nurse";"rene.muster@example.org, r.muster@example.com";;"Beispiel Universität";"Klinik für Innere Medizin";"TZ-TEST";;"sv";;;"study_nurse";;"LDAP1"
+# LDAP user, same orgs (reused), Swedish user language, codes by e-mail, two e-mail addresses, no address:
+"my_department";;"René";"Muster";"MSc";;"MALE";"nurse";"rene.muster@example.org, r.muster@example.com";;"Beispiel Universität";"Klinik für Innere Medizin";"TZ-TEST";;"sv";"EMAIL";;"study_nurse";;"LDAP1"
 # user in another site, explicit parent user, codes by SMS, half a year, address on the person:
 "my_department";;"Eva";"Probe";;;"FEMALE";"physician";"eva.probe@example.org";"+436641234567";"Beispiel Universität";"Klinik für Chirurgie";"TZ-TEST";"other";"de";"SMS";"180";"project_staff";;;"phoenix";"person";"Hauptplatz";"1";;"3";"8010";"Graz"
 # username given, no parent user -> presets + default permission profiles, no 2FA, password never expires, no organisation:
