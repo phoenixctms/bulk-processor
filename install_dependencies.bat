@@ -21,5 +21,3 @@ call ppm install Cookie-Baker
 call cpan -T Dancer
 call cpan -T Dancer::Plugin::I18N
 call cpan -T Template::Toolkit
-
-call cpan -T GraphViz
