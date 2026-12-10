@@ -7,7 +7,7 @@
 # password_validity: a period (YEAR, ...), a number of days, or NEVER (the password does not expire)
 # LDAP users: validity and logon limits from the password tab presets (no expiry check for LDAP), 2FA as for local users
 # (parent user password, settings, otp_type column); the local password is ldap_local_password
-# auth_method: LOCAL, LDAP or OIDC; LDAP and OIDC need the auth_provider: a key of the ctsms settings ldap_providers, oidc_providers
+# auth_method: LOCAL, LDAP or OIDC; LDAP and OIDC need the auth_provider: the key (ctsms settings ldap_providers, oidc_providers) or the name of the LDAP server or OpenID provider
 # OIDC users (single sign-on): as local users; the username must be the one at the OpenID provider
 # trial: a name shared by several trials is refused (run the job of the trial instead)
 # a re-run updates existing records: person (filled title, sex, date of birth, category columns), team member (role, sign, verify), address

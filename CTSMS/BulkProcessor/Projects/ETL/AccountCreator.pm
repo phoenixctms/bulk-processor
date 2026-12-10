@@ -250,6 +250,7 @@ sub _init_context {
         $context->{contact_types} = CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::ContactDetailType::get_staff_items();
         $context->{address_types} = CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::AddressType::get_staff_items();
         $context->{inheritable_properties} = CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::Password::get_user_inheritable_properties();
+        $context->{auth_providers} = { map { $_ => CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::Password::get_auth_providers($_); } qw(LDAP OIDC) };
         $context->{user_defaults} = CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::get_defaults();
         $context->{staff_defaults} = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_defaults();
         $context->{address_defaults} = CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::StaffAddress::get_defaults();
@@ -517,11 +518,13 @@ sub _resolve_values {
     $plan->{role} = $context->{roles}->{length($r->{role}) ? $r->{role} : ($default_role // '')}
         or push(@$errors,'unknown or missing role' . (length($r->{role}) ? " '$r->{role}'" : '') . ', valid: ' . _names($context->{roles}));
     $plan->{auth_method} = (length($r->{auth_method}) ? $r->{auth_method} : $auth_method);
-    # the ctsms setting's key of the LDAP server or OpenID provider:
+    # the LDAP server or OpenID provider, by its key in the ctsms settings or its name:
     $plan->{auth_provider} = (length($r->{auth_provider}) ? $r->{auth_provider} : (length($r->{auth_method}) ? undef : $auth_provider));
     push(@$errors,"unknown auth_method '$plan->{auth_method}', valid: " . join(', ',@AUTH_METHODS)) unless grep { $_ eq $plan->{auth_method}; } @AUTH_METHODS;
     push(@$errors,"auth_method '$plan->{auth_method}' needs an auth_provider")
         if ($plan->{auth_method} =~ /^(LDAP|OIDC)$/ and not length($plan->{auth_provider}));
+    $plan->{auth_provider} = _resolve_auth_provider($context,$plan->{auth_method},$plan->{auth_provider},$errors)
+        if (length($plan->{auth_provider}) and $context->{auth_providers}->{$plan->{auth_method}});
     push(@$errors,"auth_method 'LOCAL' has no auth_provider") if ($plan->{auth_method} eq 'LOCAL' and length($plan->{auth_provider}));
     $plan->{ldap} = ($plan->{auth_method} eq 'LDAP');
     push(@$errors,'ldap_local_password is not configured') if ($plan->{ldap} and not length($ldap_local_password));
@@ -575,6 +578,27 @@ sub _resolve_values {
 sub _names {
     my ($map) = @_;
     return join(', ',map { $_ . ' (' . $map->{$_}->{name} . ')'; } sort keys %$map);
+}
+
+# the key of the LDAP server or OpenID provider with the given key or name; upper and lower case, spaces and
+# punctuation of the name do not matter:
+sub _resolve_auth_provider {
+
+    my ($context,$method,$value,$errors) = @_;
+    my $providers = $context->{auth_providers}->{$method};
+    return $value if grep { $_->{key} eq $value; } @$providers;
+    my $normalize = sub {
+        my $name = lc(shift // '');
+        $name =~ s/[\W_]+//g;
+        return $name;
+    };
+    my $name = &$normalize($value);
+    my @found = (length($name) ? (grep { &$normalize($_->{name}) eq $name; } @$providers) : ());
+    return $found[0]->{key} if scalar @found == 1;
+    push(@$errors,(@found ? 'ambiguous' : 'unknown') . " auth_provider '$value', valid for $method: "
+        . (join(', ',map { $_->{key} . ' (' . ($_->{name} // '') . ')'; } @$providers) || 'none'));
+    return undef;
+
 }
 
 sub _resolve_records {
@@ -827,7 +851,7 @@ sub _resolve_user {
         push(@$errors,"the user '$plan->{user}->{name}' has the auth_method '$method', not '$r->{auth_method}'")
             if (length($r->{auth_method}) and $r->{auth_method} ne $method);
         push(@$errors,"the user '$plan->{user}->{name}' has the auth_provider '" . ($provider // '') . "', not '$r->{auth_provider}'")
-            if (length($r->{auth_provider}) and $r->{auth_provider} ne ($provider // ''));
+            if (length($r->{auth_provider}) and length($plan->{auth_provider}) and $plan->{auth_provider} ne ($provider // ''));
         $plan->{auth_method} = $method;
         $plan->{auth_provider} = $provider;
         $plan->{ldap} = ($method eq 'LDAP');
