@@ -306,7 +306,7 @@ sub import_ecrf_data_horizontal {
                         next if substr(trim($row->[0]),0,length($comment_char)) eq $comment_char;
                         update_job($PROCESSING_JOB_STATUS,$rownum,$row_offset + scalar(@$rows));
                         next unless _set_ecrf_data_horizontal_context($context,$row,$rownum);
-                        _load_ecrf_status($context);
+                        next unless _load_ecrf_status($context);
                         next unless _clear_ecrf($context);
                         next unless _set_ecrf_values_horizontal($context);
                     }
@@ -766,6 +766,7 @@ sub _load_ecrf_status {
 
     $context->{ecrfstatus_map} = {};
     $context->{repeat_maxindex_map} = {};
+    $context->{repeat_maxindex_failed} = 0;
 
     if (not exists $context->{ecrfstatus_map}->{$listentry_id}) {
         my $columns = $context->{columns};
@@ -783,6 +784,7 @@ sub _load_ecrf_status {
 
             my $repeat_index = $column->{repeat_index};
             my $entry_exists = _ecrf_entry_exists($context,$ecrf_id,$visit_id,$repeat_index);
+            last if $context->{repeat_maxindex_failed};
             # of the entries of a repeatable eCRF that do not exist yet, only those to import:
             next unless ($entry_exists or exists $context->{column_map}->{$column->{colname}});
             my $entry_key = _get_ecrf_entry_key($visit_id,$repeat_index);
@@ -807,6 +809,9 @@ sub _load_ecrf_status {
         }
         _info($context,"$ecrf_count eCRFs ($locked_status_count locked)");
     }
+
+    # without the existing entries of a repeatable eCRF the row is not imported:
+    return ($context->{repeat_maxindex_failed} ? 0 : 1);
 
 }
 
@@ -1131,6 +1136,7 @@ sub _ecrf_entry_exists {
 
     return 1 unless defined $repeat_index;
     return 0 if $context->{listentry_created};
+    return 0 if $context->{repeat_maxindex_failed};
 
     my $listentry_id = $context->{probandlistentry}->{id};
     $context->{repeat_maxindex_map} //= {};
@@ -1139,6 +1145,12 @@ sub _ecrf_entry_exists {
     my $visit_key = ($visit_id // '');
     unless (exists $visit_map->{$visit_key}) {
         my $maxrepeatindex = eval { CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfStatusEntry::get_maxrepeatindex($listentry_id,$ecrf_id,$visit_id); };
+        if ($@) {
+            # a failed lookup is no "entry does not exist yet"
+            $context->{repeat_maxindex_failed} = 1;
+            _warn_or_error($context,"error loading the entries of eCRF id $ecrf_id: " . $@);
+            return 0;
+        }
         $maxrepeatindex = undef unless length($maxrepeatindex);
         $visit_map->{$visit_key} = $maxrepeatindex;
     }
