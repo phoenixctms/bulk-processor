@@ -7,6 +7,7 @@
 # password_validity: a period (YEAR, ...), a number of days, or NEVER (the password does not expire)
 # LDAP users: validity and logon limits from the password tab presets (no expiry check for LDAP), 2FA as for local users
 # (parent user password, settings, otp_type column); the local password is ldap_local_password
+# auth_method: LOCAL, or LDAP:<provider>, OIDC:<provider> with the key of the ctsms settings ldap_providers, oidc_providers
 # OIDC users (single sign-on): as local users; the username must be the one at the OpenID provider
 # trial: a name shared by several trials is refused (run the job of the trial instead)
 # a re-run updates existing records: person (filled title, sex, date of birth, category columns), team member (role, sign, verify), address
@@ -14,7 +15,7 @@
 # local user, password settings from the parent user, address on the department org, team member signs:
 "my_department";"Dr.";"Anna";"Beispiel";;"1985-03-12";"FEMALE";"physician";"anna.beispiel@example.org";;"Beispiel Universität";"Klinik für Innere Medizin";"TZ-TEST";;;;;"principal_investigator";;"LOCAL";;"department";"Auenbruggerplatz";"2";;;"8036";"Graz";;"AUSTRIA";"yes"
 # LDAP user, same orgs (reused), Swedish user language, codes by e-mail, two e-mail addresses, no address:
-"my_department";;"René";"Muster";"MSc";;"MALE";"nurse";"rene.muster@example.org, r.muster@example.com";;"Beispiel Universität";"Klinik für Innere Medizin";"TZ-TEST";;"sv";"EMAIL";;"study_nurse";;"LDAP1"
+"my_department";;"René";"Muster";"MSc";;"MALE";"nurse";"rene.muster@example.org, r.muster@example.com";;"Beispiel Universität";"Klinik für Innere Medizin";"TZ-TEST";;"sv";"EMAIL";;"study_nurse";;"LDAP:1"
 # user in another site, explicit parent user, codes by SMS, half a year, address on the person:
 "my_department";;"Eva";"Probe";;;"FEMALE";"physician";"eva.probe@example.org";"+436641234567";"Beispiel Universität";"Klinik für Chirurgie";"TZ-TEST";"other";"de";"SMS";"180";"project_staff";;;"phoenix";"person";"Hauptplatz";"1";;"3";"8010";"Graz"
 # username given, no parent user -> presets + default permission profiles, no 2FA, password never expires, no organisation:
