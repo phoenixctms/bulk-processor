@@ -62,9 +62,10 @@ my $download_file_path_query = sub {
     return 'ecrffieldvalue/' . $id . '/file';
 };
 my $get_clear_path_query = sub {
-    my ($listentry_id, $ecrf_id, $visit_id, $section) = @_;
+    my ($listentry_id, $ecrf_id, $visit_id, $section, $repeat_index) = @_;
     my %params = ();
     $params{visit_id} = $visit_id if defined $visit_id;
+    $params{repeat_index} = $repeat_index if defined $repeat_index;
     $params{section} = $section if defined $section;
     return 'ecrfstatusentry/' . $listentry_id . '/' . $ecrf_id . '/ecrffieldvalues' . get_query_string(\%params);
 };
@@ -86,6 +87,7 @@ my $fieldnames = [
     "modifiedTimestamp",
     "modifiedUser",
     "reasonForChange",
+    "repeatIndex",
     "selectionValues",
     "textValue",
     "timeValue",
@@ -115,9 +117,9 @@ sub get_item {
 
 sub clear {
 
-    my ($listentry_id, $ecrf_id, $visit_id, $section, $restapi,$headers) = @_;
+    my ($listentry_id, $ecrf_id, $visit_id, $section, $restapi,$headers,$repeat_index) = @_;
     my $api = _get_api($restapi,$default_restapi);
-    return builditems_fromrows($api->delete(&$get_clear_path_query($listentry_id, $ecrf_id, $visit_id, $section),$headers));
+    return builditems_fromrows($api->delete(&$get_clear_path_query($listentry_id, $ecrf_id, $visit_id, $section, $repeat_index),$headers));
 
 }
 

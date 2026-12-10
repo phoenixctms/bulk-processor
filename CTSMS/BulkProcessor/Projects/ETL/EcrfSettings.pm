@@ -155,6 +155,7 @@ our %colname_abbreviation = (
     ecrffield_position_digits => 2,
     listentrytag_position_digits => 2,
     index_digits => 2,
+    repeat_index_digits => 2,
     abbreviate_ecrf_name_code => sub {
         my ($ecrf_name,$ecrf_revision,$ecrf_id) = @_;
         $ecrf_name = abbreviate(string => $ecrf_name, %$ecrfname_abbreviate_opts);

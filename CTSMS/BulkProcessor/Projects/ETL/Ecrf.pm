@@ -52,7 +52,7 @@ our @EXPORT_OK = qw(
 my $max_colname_length_warn = 64;
 
 sub get_horizontal_cols {
-    my ($context,$series_section_maxindex) = @_;
+    my ($context,$series_section_maxindex,$repeat_maxindex) = @_;
     my @columns = ();
     my $import = 0;
     $import = 1 if defined $series_section_maxindex;
@@ -72,51 +72,68 @@ sub get_horizontal_cols {
             push(@visits,{ id => undef, }) unless scalar @visits;
         }
         foreach my $visit (@visits) {
-            foreach my $section (keys %{$ecrf_map->{$ecrfid}->{sections}}) {
-                my $section_info = $ecrf_map->{$ecrfid}->{sections}->{$section};
-                my $maxindex = 0;
-                if ($section_info->{series}) {
-                    if ($import) {
-                        $maxindex = $series_section_maxindex;
-                    } else {
-                        $maxindex = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Ecrf::get_getecrffieldvaluessectionmaxindex($ecrfid, $visit->{id}, $section);
-                        $maxindex = 0 unless length($maxindex);
-                    }
+            # entries of a repeatable eCRF: the row's entry (import), all possible entries (import) or the existing ones:
+            my @repeat_indexes = (undef);
+            if ($ecrf_map->{$ecrfid}->{ecrf}->{repeatable}) {
+                if (defined $context->{repeat_index}) {
+                    @repeat_indexes = ($context->{repeat_index});
+                } elsif ($import) {
+                    @repeat_indexes = (0..($repeat_maxindex // 0));
+                } else {
+                    my $maxrepeatindex = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Ecrf::get_maxrepeatindex($ecrfid, $visit->{id});
+                    $maxrepeatindex = 0 unless length($maxrepeatindex);
+                    @repeat_indexes = (0..$maxrepeatindex);
                 }
-                foreach my $index (0..$maxindex) {
-                    foreach my $ecrffield (@{$section_info->{fields}}) {
-                        my @colnames = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfField::get_colnames(
-                                ecrffield => $ecrffield,
-                                ecrf => (defined $context->{ecrf} ? undef : $ecrffield->{ecrf}),
-                                visit => ((defined $context->{visit} or not defined $visit->{id}) ? undef : $visit),
-                                index => $index, col_per_selection_set_value => $col_per_selection_set_value, %colname_abbreviation,
-                            );
-                        my @selectionSetValues = @{$ecrffield->{field}->{selectionSetValues} // []};
-                        #push(@selectionSetValues,undef) unless scalar @selectionSetValues;
-                        for (my $i = 0; $i <= $#colnames; $i++) {
-                            my $column = {
-                                ecrffield => $ecrffield,
-                                visit => (defined $visit->{id} ? $visit : undef),
-                                colname => $colnames[$i],
-                                index => ($ecrffield->{series} ? $index : undef),
-                            };
-                            if ($col_per_selection_set_value and $ecrffield->{field}->is_select_many()) {
-                                $column->{colnames} = \@colnames;
-                                $column->{selection_set_value} = $selectionSetValues[$i];
-                            }
-                            push(@columns,$column);
+            }
+            foreach my $repeat_index (@repeat_indexes) {
+                foreach my $section (keys %{$ecrf_map->{$ecrfid}->{sections}}) {
+                    my $section_info = $ecrf_map->{$ecrfid}->{sections}->{$section};
+                    my $maxindex = 0;
+                    if ($section_info->{series}) {
+                        if ($import) {
+                            $maxindex = $series_section_maxindex;
+                        } else {
+                            $maxindex = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Ecrf::get_getecrffieldvaluessectionmaxindex($ecrfid, $visit->{id}, $section);
+                            $maxindex = 0 unless length($maxindex);
                         }
+                    }
+                    foreach my $index (0..$maxindex) {
+                        foreach my $ecrffield (@{$section_info->{fields}}) {
+                            my @colnames = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfField::get_colnames(
+                                    ecrffield => $ecrffield,
+                                    ecrf => (defined $context->{ecrf} ? undef : $ecrffield->{ecrf}),
+                                    visit => ((defined $context->{visit} or not defined $visit->{id}) ? undef : $visit),
+                                    repeat_index => (defined $context->{repeat_index} ? undef : $repeat_index),
+                                    index => $index, col_per_selection_set_value => $col_per_selection_set_value, %colname_abbreviation,
+                                );
+                            my @selectionSetValues = @{$ecrffield->{field}->{selectionSetValues} // []};
+                            #push(@selectionSetValues,undef) unless scalar @selectionSetValues;
+                            for (my $i = 0; $i <= $#colnames; $i++) {
+                                my $column = {
+                                    ecrffield => $ecrffield,
+                                    visit => (defined $visit->{id} ? $visit : undef),
+                                    repeat_index => $repeat_index,
+                                    colname => $colnames[$i],
+                                    index => ($ecrffield->{series} ? $index : undef),
+                                };
+                                if ($col_per_selection_set_value and $ecrffield->{field}->is_select_many()) {
+                                    $column->{colnames} = \@colnames;
+                                    $column->{selection_set_value} = $selectionSetValues[$i];
+                                }
+                                push(@columns,$column);
+                            }
 
-                        #for (my $i = 0; $i < $#colnames; $i++) {
-                        #    push(@columns,{
-                        #        ecrffield => $ecrffield,
-                        #        visit => (defined $visit->{id} ? $visit : undef),
-                        #        index => $index,
-                        #        colname => $colnames[$i],
-                        #        selection_set_value => $selectionSetValues[$i],
-                        #        colnames => \@colnames,
-                        #    });
-                        #}
+                            #for (my $i = 0; $i < $#colnames; $i++) {
+                            #    push(@columns,{
+                            #        ecrffield => $ecrffield,
+                            #        visit => (defined $visit->{id} ? $visit : undef),
+                            #        index => $index,
+                            #        colname => $colnames[$i],
+                            #        selection_set_value => $selectionSetValues[$i],
+                            #        colnames => \@colnames,
+                            #    });
+                            #}
+                        }
                     }
                 }
             }
@@ -264,6 +281,7 @@ sub get_section_blank {
             ecrffield => $_,
             ecrf => $_->{ecrf},
             visit => ((defined $context->{visit} or not defined $column->{visit}) ? undef : $column->{visit}),
+            repeat_index => (defined $context->{repeat_index} ? undef : $column->{repeat_index}),
             index => $column->{index}, col_per_selection_set_value => $col_per_selection_set_value, %colname_abbreviation,
         );
     } @{$context->{ecrf_map}->{$column->{ecrffield}->{ecrf}->{id}}->{sections}->{$column->{ecrffield}->{section}}->{fields}};

@@ -150,6 +150,8 @@ sub get_colnames {
         $ecrf,
         $visit,
         $index,
+        $repeat_index,
+        $repeat_index_digits,
         $get_colname_parts_code,
         $ignore_external_ids,
         $abbreviate_ecrf_name_code,
@@ -167,6 +169,8 @@ sub get_colnames {
             ecrf
             visit
             index
+            repeat_index
+            repeat_index_digits
             get_colname_parts_code
             ignore_external_ids
             abbreviate_ecrf_name_code
@@ -188,7 +192,7 @@ sub get_colnames {
     $selectionSetValues //= [];
     my @colnames = ();
     my $prefix;
-    my @parts = &$get_colname_parts_code($ecrffield,$visit,$index);
+    my @parts = &$get_colname_parts_code($ecrffield,$visit,$index,$repeat_index);
     unless ((scalar @parts) > 0) {
         my $external_id_used = 0;
         #$ecrf //= $ecrffield->{ecrf};
@@ -209,6 +213,11 @@ sub get_colnames {
             $abbreviate_visit_code = sub { return shift; } unless 'CODE' eq ref $abbreviate_visit_code;
             my $visit_token = &$abbreviate_visit_code($visit->{token},$visit->{title},$visit->{id});
             push(@parts,$visit_token) if defined $visit_token and length($visit_token) > 0;
+        }
+        if (defined $repeat_index) {
+            # entry of a repeatable eCRF, zero-based like the series index
+            $repeat_index_digits //= 2;
+            push(@parts,'r' . zerofill($repeat_index,$repeat_index_digits));
         }
         $index_digits //= 2;
         if (not $ignore_external_ids and defined $ecrffield->{externalId} and length($ecrffield->{externalId}) > 0) {
