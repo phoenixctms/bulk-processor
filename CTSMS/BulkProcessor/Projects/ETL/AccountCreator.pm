@@ -121,6 +121,7 @@ my @COLUMNS = qw(
     role
     username
     auth_method
+    auth_provider
     parent_user
     address_for
     street
@@ -133,7 +134,6 @@ my @COLUMNS = qw(
     country
     sign
     verify
-    auth_provider
 );
 my @ADDRESS_VALUE_COLUMNS = qw(street house_number entrance door_number zip_code city province);
 # team member flags with a column (yes/no; empty: the trial's presets for a new team member, unchanged for an existing one):
