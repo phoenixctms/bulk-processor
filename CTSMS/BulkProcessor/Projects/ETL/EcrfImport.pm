@@ -543,7 +543,7 @@ sub _init_horizontal_record {
             undef $context->{repeat_index};
         }
         
-        _info($context,"mapping columns for " . join('@',@ecrfvisit) . _get_repeat_label($context->{repeat_index})) if (scalar @ecrfvisit or defined $context->{repeat_index});
+        _info($context,"mapping columns for " . ((scalar @ecrfvisit) ? join('@',@ecrfvisit) : 'entry') . _get_repeat_label($context->{repeat_index})) if (scalar @ecrfvisit or defined $context->{repeat_index});
         
         if ($columns_changed) {
             $context->{listentrytag_map} = { %{$context->{all_listentrytag_map}} };
