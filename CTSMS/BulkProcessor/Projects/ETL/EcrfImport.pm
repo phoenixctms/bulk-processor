@@ -625,6 +625,7 @@ sub _set_ecrf_values_horizontal {
     my $result = 1;
 
     undef $context->{section_maxindex_map};
+    undef $context->{entry_blank_map};
     undef $context->{in};
     $context->{skip_columns} = {};
     $context->{last_ecrf} = undef;
@@ -1144,6 +1145,37 @@ sub _ecrf_entry_exists {
     return (defined $visit_map->{$visit_key} and $repeat_index <= $visit_map->{$visit_key}) ? 1 : 0;
 }
 
+# an entry of a repeatable eCRF that does not exist yet is not created if the row has no values for it
+# (a file has the columns of the subject with the most entries)
+sub _get_new_ecrf_entry_blank {
+    my ($context,$column) = @_;
+
+    my $repeat_index = $column->{repeat_index};
+    return 0 unless defined $repeat_index;
+
+    my $ecrf_id = $column->{ecrffield}->{ecrf}->{id};
+    my $visit_id = undef;
+    $visit_id = $column->{visit}->{id} if $column->{visit};
+    return 0 if _ecrf_entry_exists($context,$ecrf_id,$visit_id,$repeat_index);
+
+    $context->{entry_blank_map} //= {};
+    my $key = $ecrf_id . '/' . _get_ecrf_entry_key($visit_id,$repeat_index);
+    unless (exists $context->{entry_blank_map}->{$key}) {
+        my $blank = 1;
+        foreach my $entry_column (@{$context->{columns}}) {
+            next unless $entry_column->{ecrffield}->{ecrf}->{id} == $ecrf_id;
+            next unless _get_ecrf_entry_key(($entry_column->{visit} ? $entry_column->{visit}->{id} : undef),$entry_column->{repeat_index}) eq _get_ecrf_entry_key($visit_id,$repeat_index);
+            if (length($context->{record}->{$entry_column->{colname}})) {
+                $blank = 0;
+                last;
+            }
+        }
+        _info($context,"eCRF '$column->{ecrffield}->{ecrf}->{name}" . (defined $column->{visit} ? '@' . $column->{visit}->{token} : '') . _get_repeat_label($repeat_index) . "': no values, entry not created",1) if $blank;
+        $context->{entry_blank_map}->{$key} = $blank;
+    }
+    return $context->{entry_blank_map}->{$key};
+}
+
 sub _get_ecrf_section_maxindex {
     my ($context) = @_;
 
@@ -1199,6 +1231,7 @@ sub _get_ecrffieldvalue_in {
         
         return (undef, 1) if exists $context->{skip_columns}->{$colname};
         return (undef, 1) if $ecrffield->{series} and get_section_blank($context,$column);
+        return (undef, 1) if _get_new_ecrf_entry_blank($context,$column);
         return (undef, 1) unless _get_ecrffieldvalue_editable($context,$colname);
 
         my $ecrffield_id = $ecrffield->{id};
