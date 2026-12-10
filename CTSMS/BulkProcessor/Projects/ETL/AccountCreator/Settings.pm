@@ -54,6 +54,7 @@ our @EXPORT_OK = qw(
     $auth_method
     $ldap_local_password
     $ldap_account_label
+    $oidc_account_label
     $signature_email
     $sender_first_name
 
@@ -91,7 +92,7 @@ our $ctsms_base_url = undef;
 
 # the input file of a CLI run, if not given by --file:
 our $account_import_filename = undef;
-# mail_templates/<locale>/{local,ldap,2fa_totp,2fa_email,2fa_sms,2fa_trusted_hosts}.txt, default: next to process.pl:
+# mail_templates/<locale>/{local,ldap,oidc,2fa_totp,2fa_email,2fa_sms,2fa_trusted_hosts}.txt, default: next to process.pl:
 our $mail_templates_path = undef;
 our $default_language = 'en';
 
@@ -101,6 +102,8 @@ our $auth_method = 'LOCAL';
 our $ldap_local_password = undef;
 # the name of the LDAP credentials in the mail text (e.g. "MedUni"):
 our $ldap_account_label = 'LDAP';
+# the name of the OpenID provider in the mail text, as the ctsms setting oidc_name:
+our $oidc_account_label = 'OpenID Connect';
 our $signature_email = '';
 # default: the first name of the running user's person:
 our $sender_first_name = undef;
@@ -160,6 +163,7 @@ sub update_settings {
         $auth_method = $data->{auth_method} if exists $data->{auth_method};
         $ldap_local_password = $data->{ldap_local_password} if exists $data->{ldap_local_password};
         $ldap_account_label = $data->{ldap_account_label} if exists $data->{ldap_account_label};
+        $oidc_account_label = $data->{oidc_account_label} if exists $data->{oidc_account_label};
         $signature_email = $data->{signature_email} if exists $data->{signature_email};
         $sender_first_name = $data->{sender_first_name} if exists $data->{sender_first_name};
 
