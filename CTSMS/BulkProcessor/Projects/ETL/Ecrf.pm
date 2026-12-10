@@ -85,6 +85,7 @@ sub get_horizontal_cols {
                     @repeat_indexes = (0..$maxrepeatindex);
                 }
             }
+            my %section_maxindex = (); # of all entries, loaded once per section
             foreach my $repeat_index (@repeat_indexes) {
                 foreach my $section (keys %{$ecrf_map->{$ecrfid}->{sections}}) {
                     my $section_info = $ecrf_map->{$ecrfid}->{sections}->{$section};
@@ -93,8 +94,11 @@ sub get_horizontal_cols {
                         if ($import) {
                             $maxindex = $series_section_maxindex;
                         } else {
-                            $maxindex = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Ecrf::get_getecrffieldvaluessectionmaxindex($ecrfid, $visit->{id}, $section);
-                            $maxindex = 0 unless length($maxindex);
+                            unless (exists $section_maxindex{$section}) {
+                                $section_maxindex{$section} = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Ecrf::get_getecrffieldvaluessectionmaxindex($ecrfid, $visit->{id}, $section);
+                                $section_maxindex{$section} = 0 unless length($section_maxindex{$section});
+                            }
+                            $maxindex = $section_maxindex{$section};
                         }
                     }
                     foreach my $index (0..$maxindex) {
