@@ -73,6 +73,7 @@ my $fieldnames = [
    "decimalSeparator",
    "theme",
    "authMethod",
+   "authProvider",
    "showTooltips",
    "decrypt",
    "decryptUntrusted",
