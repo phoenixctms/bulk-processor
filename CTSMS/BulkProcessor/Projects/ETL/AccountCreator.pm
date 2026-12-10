@@ -22,6 +22,7 @@ use CTSMS::BulkProcessor::Projects::ETL::AccountCreator::Settings qw(
     $mail_templates_path
     $default_language
     $auth_method
+    $auth_provider
     $ldap_local_password
     $ldap_account_label
     $oidc_account_label
@@ -132,6 +133,7 @@ my @COLUMNS = qw(
     country
     sign
     verify
+    auth_provider
 );
 my @ADDRESS_VALUE_COLUMNS = qw(street house_number entrance door_number zip_code city province);
 # team member flags with a column (yes/no; empty: the trial's presets for a new team member, unchanged for an existing one):
@@ -515,12 +517,12 @@ sub _resolve_values {
     $plan->{role} = $context->{roles}->{length($r->{role}) ? $r->{role} : ($default_role // '')}
         or push(@$errors,'unknown or missing role' . (length($r->{role}) ? " '$r->{role}'" : '') . ', valid: ' . _names($context->{roles}));
     $plan->{auth_method} = (length($r->{auth_method}) ? $r->{auth_method} : $auth_method);
-    # LOCAL, or the method and the ctsms setting's key of the LDAP server or OpenID provider, e.g. LDAP:1
-    ($plan->{auth_method},$plan->{auth_provider}) = split(/:/,$plan->{auth_method},2);
+    # the ctsms setting's key of the LDAP server or OpenID provider:
+    $plan->{auth_provider} = (length($r->{auth_provider}) ? $r->{auth_provider} : (length($r->{auth_method}) ? undef : $auth_provider));
     push(@$errors,"unknown auth_method '$plan->{auth_method}', valid: " . join(', ',@AUTH_METHODS)) unless grep { $_ eq $plan->{auth_method}; } @AUTH_METHODS;
-    push(@$errors,"auth_method '$plan->{auth_method}' needs a provider, e.g. '$plan->{auth_method}:<provider>'")
+    push(@$errors,"auth_method '$plan->{auth_method}' needs an auth_provider")
         if ($plan->{auth_method} =~ /^(LDAP|OIDC)$/ and not length($plan->{auth_provider}));
-    push(@$errors,"auth_method 'LOCAL' has no provider") if ($plan->{auth_method} eq 'LOCAL' and defined $plan->{auth_provider});
+    push(@$errors,"auth_method 'LOCAL' has no auth_provider") if ($plan->{auth_method} eq 'LOCAL' and length($plan->{auth_provider}));
     $plan->{ldap} = ($plan->{auth_method} eq 'LDAP');
     push(@$errors,'ldap_local_password is not configured') if ($plan->{ldap} and not length($ldap_local_password));
     $plan->{username} = (length($r->{username}) ? $r->{username} : _derive_username($r->{first_name},$r->{last_name}));
@@ -822,9 +824,10 @@ sub _resolve_user {
         # creating it) is completed:
         my $method = (ref $plan->{user}->{authMethod} ? $plan->{user}->{authMethod}->{method} : $plan->{user}->{authMethod});
         my $provider = $plan->{user}->{authProvider};
-        my $method_provider = $method . (length($provider) ? ':' . $provider : '');
-        push(@$errors,"the user '$plan->{user}->{name}' has the authentication method $method_provider, not $r->{auth_method}")
-            if (length($r->{auth_method}) and $r->{auth_method} ne $method_provider);
+        push(@$errors,"the user '$plan->{user}->{name}' has the auth_method '$method', not '$r->{auth_method}'")
+            if (length($r->{auth_method}) and $r->{auth_method} ne $method);
+        push(@$errors,"the user '$plan->{user}->{name}' has the auth_provider '" . ($provider // '') . "', not '$r->{auth_provider}'")
+            if (length($r->{auth_provider}) and $r->{auth_provider} ne ($provider // ''));
         $plan->{auth_method} = $method;
         $plan->{auth_provider} = $provider;
         $plan->{ldap} = ($method eq 'LDAP');
@@ -985,7 +988,7 @@ sub _describe_plan {
             grep { exists $plan->{address_changes}->{$_}; } @{$plan->{address_targets}}),
         (map { "$_ address new"; } grep { not exists $plan->{address_changes}->{$_}; } @{$plan->{address_targets}}),
         ($plan->{user} ? "user '$plan->{user}->{name}' exists" . ($plan->{incomplete} ? ' without password (completed)' : '')
-            : "user '$plan->{username}' new ($plan->{auth_method}" . (length($plan->{auth_provider}) ? ":$plan->{auth_provider}" : '') . ($plan->{parent} ? ", below '$plan->{parent}->{name}'" : ', no parent') . ')'),
+            : "user '$plan->{username}' new ($plan->{auth_method}" . (length($plan->{auth_provider}) ? " $plan->{auth_provider}" : '') . ($plan->{parent} ? ", below '$plan->{parent}->{name}'" : ', no parent') . ')'),
         ($plan->{set_password} ? 'password settings from the ' . $plan->{password_from} . ', 2FA: ' . ($plan->{otp_type} // 'off') : 'no new password'),
     );
 }
