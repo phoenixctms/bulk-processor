@@ -11,6 +11,7 @@ use Getopt::Long qw(GetOptions);
 use CTSMS::BulkProcessor::Globals qw(
     $ctsmsrestapi_username
     $ctsmsrestapi_jwt_validity_secs
+    $emailenable
 );
 use CTSMS::BulkProcessor::ConnectorPool qw(
     get_ctsms_restapi
@@ -308,6 +309,11 @@ sub accounts_task {
 
 sub send_mail_task {
     my ($messages) = @_;
+    # the job always has this task: no failure of an installation that sends no mails (the mail texts are in the output file)
+    unless ($emailenable) {
+        push(@$messages,'- send_mail: sending mails is disabled (emailenable)');
+        return 1;
+    }
     my ($sent,$total) = (0,0);
     eval {
         ($sent,$total) = send_mails();
