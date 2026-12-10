@@ -1269,6 +1269,16 @@ sub _set_default_profiles {
 
 # --- mail text ---------------------------------------------------------------
 
+# a label for all providers, or one per provider ({ <provider> => <label>, ... })
+sub _provider_label {
+
+    my ($label,$plan) = @_;
+    return $label unless ref $label eq 'HASH';
+    my $provider = $plan->{auth_provider} // '';
+    return $label->{$provider} // $provider;
+
+}
+
 sub _build_mail {
 
     my ($context,$plan) = @_;
@@ -1294,8 +1304,8 @@ sub _build_mail {
         password => $plan->{password},
         trial => $plan->{trial}->{name},
         trial_link => $ctsms_base_url . 'trial/trial.jsf?trialid=' . $plan->{trial}->{id},
-        ldap_account_label => $ldap_account_label,
-        oidc_account_label => $oidc_account_label,
+        ldap_account_label => _provider_label($ldap_account_label,$plan),
+        oidc_account_label => _provider_label($oidc_account_label,$plan),
         sender_first_name => $context->{sender_first_name},
         signature_email => $signature_email,
         email => join(', ',@{$plan->{emails}}),

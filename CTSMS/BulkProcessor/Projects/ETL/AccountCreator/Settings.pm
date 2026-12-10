@@ -100,9 +100,9 @@ our $default_language = 'en';
 our $auth_method = 'LOCAL';
 # the local password of LDAP users (asked at their first logon):
 our $ldap_local_password = undef;
-# the name of the LDAP credentials in the mail text (e.g. "MedUni"):
+# the name of the LDAP credentials in the mail text (e.g. "MedUni"), or one per provider, e.g. { 1: MedUni, 2: Students }:
 our $ldap_account_label = 'LDAP';
-# the name of the OpenID provider in the mail text, as the ctsms setting oidc_<provider>_name:
+# the name of the OpenID provider in the mail text, as the ctsms setting oidc_<provider>_name, or one per provider:
 our $oidc_account_label = 'OpenID Connect';
 our $signature_email = '';
 # default: the first name of the running user's person:
