@@ -52,6 +52,7 @@ our @EXPORT_OK = qw(
     $default_language
 
     $auth_method
+    $auth_provider
     $ldap_local_password
     $ldap_account_label
     $oidc_account_label
@@ -96,8 +97,9 @@ our $account_import_filename = undef;
 our $mail_templates_path = undef;
 our $default_language = 'en';
 
-# the users' authentication method if the auth_method column is empty (LOCAL, LDAP:<provider>, OIDC:<provider>):
+# the users' authentication method if the auth_method column is empty (LOCAL, LDAP, OIDC), and its provider:
 our $auth_method = 'LOCAL';
+our $auth_provider = undef;
 # the local password of LDAP users (asked at their first logon):
 our $ldap_local_password = undef;
 # the name of the LDAP credentials in the mail text (e.g. "MedUni"), or one per provider, e.g. { 1: MedUni, 2: Students }:
@@ -161,6 +163,7 @@ sub update_settings {
         $default_language = $data->{default_language} if exists $data->{default_language};
 
         $auth_method = $data->{auth_method} if exists $data->{auth_method};
+        $auth_provider = $data->{auth_provider} if exists $data->{auth_provider};
         $ldap_local_password = $data->{ldap_local_password} if exists $data->{ldap_local_password};
         $ldap_account_label = $data->{ldap_account_label} if exists $data->{ldap_account_label};
         $oidc_account_label = $data->{oidc_account_label} if exists $data->{oidc_account_label};
