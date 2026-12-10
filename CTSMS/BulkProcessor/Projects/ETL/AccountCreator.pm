@@ -24,6 +24,7 @@ use CTSMS::BulkProcessor::Projects::ETL::AccountCreator::Settings qw(
     $auth_method
     $ldap_local_password
     $ldap_account_label
+    $oidc_account_label
     $signature_email
     $sender_first_name
     $default_role
@@ -138,7 +139,7 @@ my %TEAM_MEMBER_FLAG_COLUMNS = (sign => 'sign', verify => 'verify');
 my %YES = map { $_ => 1; } qw(yes y true 1 x ja j);
 my %NO = map { $_ => 1; } qw(no n false 0 nein);
 my @SEXES = qw(MALE FEMALE TRANSGENDER_MALE TRANSGENDER_FEMALE NOT_KNOWN NOT_APPLICABLE);
-my @AUTH_METHODS = qw(LOCAL LDAP1 LDAP2);
+my @AUTH_METHODS = qw(LOCAL LDAP1 LDAP2 OIDC);
 my @ADDRESS_TARGETS = qw(person department institution);
 my $NO_OTP = 'NONE';
 my $NEVER_EXPIRES = 'NEVER';
@@ -515,7 +516,7 @@ sub _resolve_values {
         or push(@$errors,'unknown or missing role' . (length($r->{role}) ? " '$r->{role}'" : '') . ', valid: ' . _names($context->{roles}));
     $plan->{auth_method} = (length($r->{auth_method}) ? $r->{auth_method} : $auth_method);
     push(@$errors,"unknown auth_method '$plan->{auth_method}', valid: " . join(', ',@AUTH_METHODS)) unless grep { $_ eq $plan->{auth_method}; } @AUTH_METHODS;
-    $plan->{ldap} = ($plan->{auth_method} ne 'LOCAL');
+    $plan->{ldap} = ($plan->{auth_method} =~ /^LDAP/);
     push(@$errors,'ldap_local_password is not configured') if ($plan->{ldap} and not length($ldap_local_password));
     $plan->{username} = (length($r->{username}) ? $r->{username} : _derive_username($r->{first_name},$r->{last_name}));
     push(@$errors,"invalid username '$plan->{username}'") unless length($plan->{username});
@@ -818,7 +819,7 @@ sub _resolve_user {
         push(@$errors,"the user '$plan->{user}->{name}' has the authentication method $method, not $r->{auth_method}")
             if (length($r->{auth_method}) and $r->{auth_method} ne $method);
         $plan->{auth_method} = $method;
-        $plan->{ldap} = ($method ne 'LOCAL');
+        $plan->{ldap} = ($method =~ /^LDAP/);
         my $password = CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::get_password($plan->{user}->{id});
         $plan->{incomplete} = ((ref $password eq 'HASH' and keys %$password) ? 0 : 1);
         $plan->{parent} = $plan->{user}->{parent};
@@ -1271,7 +1272,8 @@ sub _build_mail {
         $two_factor_hint = _template($plan,$locale,'2fa_' . lc($plan->{otp_type}));
         $two_factor_hint =~ s/\{trusted_hosts_hint\}/($trusted_host_2fa_required ? '' : _template($plan,$locale,'2fa_trusted_hosts'))/ge;
     }
-    my $text = _template($plan,$locale,($plan->{ldap} ? 'ldap' : 'local'));
+    # a user of an OpenID provider has a local password as a local user, typed at the first logon:
+    my $text = _template($plan,$locale,($plan->{ldap} ? 'ldap' : ($plan->{auth_method} eq 'OIDC' ? 'oidc' : 'local')));
     # the hint is a paragraph of its own; without 2FA, its line goes away:
     if (length($two_factor_hint)) {
         $two_factor_hint .= "\n";
@@ -1284,6 +1286,7 @@ sub _build_mail {
         trial => $plan->{trial}->{name},
         trial_link => $ctsms_base_url . 'trial/trial.jsf?trialid=' . $plan->{trial}->{id},
         ldap_account_label => $ldap_account_label,
+        oidc_account_label => $oidc_account_label,
         sender_first_name => $context->{sender_first_name},
         signature_email => $signature_email,
         email => join(', ',@{$plan->{emails}}),
