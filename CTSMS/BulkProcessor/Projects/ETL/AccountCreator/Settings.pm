@@ -96,13 +96,13 @@ our $account_import_filename = undef;
 our $mail_templates_path = undef;
 our $default_language = 'en';
 
-# the users' authentication method if the auth_method column is empty:
+# the users' authentication method if the auth_method column is empty (LOCAL, LDAP:<provider>, OIDC:<provider>):
 our $auth_method = 'LOCAL';
 # the local password of LDAP users (asked at their first logon):
 our $ldap_local_password = undef;
 # the name of the LDAP credentials in the mail text (e.g. "MedUni"):
 our $ldap_account_label = 'LDAP';
-# the name of the OpenID provider in the mail text, as the ctsms setting oidc_name:
+# the name of the OpenID provider in the mail text, as the ctsms setting oidc_<provider>_name:
 our $oidc_account_label = 'OpenID Connect';
 our $signature_email = '';
 # default: the first name of the running user's person:

@@ -139,7 +139,7 @@ my %TEAM_MEMBER_FLAG_COLUMNS = (sign => 'sign', verify => 'verify');
 my %YES = map { $_ => 1; } qw(yes y true 1 x ja j);
 my %NO = map { $_ => 1; } qw(no n false 0 nein);
 my @SEXES = qw(MALE FEMALE TRANSGENDER_MALE TRANSGENDER_FEMALE NOT_KNOWN NOT_APPLICABLE);
-my @AUTH_METHODS = qw(LOCAL LDAP1 LDAP2 OIDC);
+my @AUTH_METHODS = qw(LOCAL LDAP OIDC);
 my @ADDRESS_TARGETS = qw(person department institution);
 my $NO_OTP = 'NONE';
 my $NEVER_EXPIRES = 'NEVER';
@@ -515,8 +515,13 @@ sub _resolve_values {
     $plan->{role} = $context->{roles}->{length($r->{role}) ? $r->{role} : ($default_role // '')}
         or push(@$errors,'unknown or missing role' . (length($r->{role}) ? " '$r->{role}'" : '') . ', valid: ' . _names($context->{roles}));
     $plan->{auth_method} = (length($r->{auth_method}) ? $r->{auth_method} : $auth_method);
+    # LOCAL, or the method and the ctsms setting's key of the LDAP server or OpenID provider, e.g. LDAP:1
+    ($plan->{auth_method},$plan->{auth_provider}) = split(/:/,$plan->{auth_method},2);
     push(@$errors,"unknown auth_method '$plan->{auth_method}', valid: " . join(', ',@AUTH_METHODS)) unless grep { $_ eq $plan->{auth_method}; } @AUTH_METHODS;
-    $plan->{ldap} = ($plan->{auth_method} =~ /^LDAP/);
+    push(@$errors,"auth_method '$plan->{auth_method}' needs a provider, e.g. '$plan->{auth_method}:<provider>'")
+        if ($plan->{auth_method} =~ /^(LDAP|OIDC)$/ and not length($plan->{auth_provider}));
+    push(@$errors,"auth_method 'LOCAL' has no provider") if ($plan->{auth_method} eq 'LOCAL' and defined $plan->{auth_provider});
+    $plan->{ldap} = ($plan->{auth_method} eq 'LDAP');
     push(@$errors,'ldap_local_password is not configured') if ($plan->{ldap} and not length($ldap_local_password));
     $plan->{username} = (length($r->{username}) ? $r->{username} : _derive_username($r->{first_name},$r->{last_name}));
     push(@$errors,"invalid username '$plan->{username}'") unless length($plan->{username});
@@ -816,10 +821,13 @@ sub _resolve_user {
         # an existing user keeps its authentication method; a user without a password (a run that stopped after
         # creating it) is completed:
         my $method = (ref $plan->{user}->{authMethod} ? $plan->{user}->{authMethod}->{method} : $plan->{user}->{authMethod});
-        push(@$errors,"the user '$plan->{user}->{name}' has the authentication method $method, not $r->{auth_method}")
-            if (length($r->{auth_method}) and $r->{auth_method} ne $method);
+        my $provider = $plan->{user}->{authProvider};
+        my $method_provider = $method . (length($provider) ? ':' . $provider : '');
+        push(@$errors,"the user '$plan->{user}->{name}' has the authentication method $method_provider, not $r->{auth_method}")
+            if (length($r->{auth_method}) and $r->{auth_method} ne $method_provider);
         $plan->{auth_method} = $method;
-        $plan->{ldap} = ($method =~ /^LDAP/);
+        $plan->{auth_provider} = $provider;
+        $plan->{ldap} = ($method eq 'LDAP');
         my $password = CTSMS::BulkProcessor::RestRequests::ctsms::user::UserService::User::get_password($plan->{user}->{id});
         $plan->{incomplete} = ((ref $password eq 'HASH' and keys %$password) ? 0 : 1);
         $plan->{parent} = $plan->{user}->{parent};
@@ -977,7 +985,7 @@ sub _describe_plan {
             grep { exists $plan->{address_changes}->{$_}; } @{$plan->{address_targets}}),
         (map { "$_ address new"; } grep { not exists $plan->{address_changes}->{$_}; } @{$plan->{address_targets}}),
         ($plan->{user} ? "user '$plan->{user}->{name}' exists" . ($plan->{incomplete} ? ' without password (completed)' : '')
-            : "user '$plan->{username}' new ($plan->{auth_method}" . ($plan->{parent} ? ", below '$plan->{parent}->{name}'" : ', no parent') . ')'),
+            : "user '$plan->{username}' new ($plan->{auth_method}" . (length($plan->{auth_provider}) ? ":$plan->{auth_provider}" : '') . ($plan->{parent} ? ", below '$plan->{parent}->{name}'" : ', no parent') . ')'),
         ($plan->{set_password} ? 'password settings from the ' . $plan->{password_from} . ', 2FA: ' . ($plan->{otp_type} // 'off') : 'no new password'),
     );
 }
@@ -1230,6 +1238,7 @@ sub _add_user {
     my $in = _vo_in($context->{user_defaults});
     $in->{name} = $plan->{username};
     $in->{authMethod} = $plan->{auth_method};
+    $in->{authProvider} = $plan->{auth_provider};
     $in->{departmentId} = $plan->{user_site}->{id};
     $in->{identityId} = $plan->{person}->{id};
     $in->{locale} = $r->{language} if length($r->{language});
