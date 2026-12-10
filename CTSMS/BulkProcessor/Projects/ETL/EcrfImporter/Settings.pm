@@ -55,6 +55,7 @@ our @EXPORT_OK = qw(
     
     $ecrf_name_column_name
     $ecrf_visit_column_name
+    $ecrf_repeat_index_column_name
     
     get_ecrf_columns
 
@@ -81,6 +82,7 @@ our $append_selection_set_values;
 
 our $ecrf_name_column_name = 'ecrf';
 our $ecrf_visit_column_name = 'visit';
+our $ecrf_repeat_index_column_name = 'repeat_index';
 
 sub update_settings {
 
@@ -109,6 +111,7 @@ sub update_settings {
         
         $ecrf_name_column_name = $data->{ecrf_name_column_name} if exists $data->{ecrf_name_column_name};
         $ecrf_visit_column_name = $data->{ecrf_visit_column_name} if exists $data->{ecrf_visit_column_name};
+        $ecrf_repeat_index_column_name = $data->{ecrf_repeat_index_column_name} if exists $data->{ecrf_repeat_index_column_name};
 
         return $result;
 
@@ -121,6 +124,7 @@ sub get_ecrf_columns {
     my @columns = ();
     push(@columns,lc($ecrf_name_column_name)) if length($ecrf_name_column_name);
     push(@columns,lc($ecrf_visit_column_name)) if length($ecrf_visit_column_name);
+    push(@columns,lc($ecrf_repeat_index_column_name)) if length($ecrf_repeat_index_column_name);
     return @columns;
 }
 

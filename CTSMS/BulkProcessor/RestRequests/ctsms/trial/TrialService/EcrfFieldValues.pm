@@ -36,17 +36,19 @@ our @EXPORT_OK = qw(
 
 my $default_restapi = \&get_ctsms_restapi;
 my $get_item_path_query = sub {
-    my ($listentry_id, $visit_id, $ecrffield_id, $index) = @_;
+    my ($listentry_id, $visit_id, $ecrffield_id, $index, $repeat_index) = @_;
     my %params = ();
     $params{visit_id} = $visit_id if defined $visit_id;
+    $params{repeat_index} = $repeat_index if defined $repeat_index;
     $params{index} = $index if defined $index;
     return 'ecrfstatusentry/' . $listentry_id . '/ecrffieldvalue/' . $ecrffield_id . get_query_string(\%params);
 };
 my $get_getecrffieldvalues_path_query = sub {
-    my ($listentry_id, $ecrf_id, $visit_id, $load_all_js_values, $tz) = @_;
+    my ($listentry_id, $ecrf_id, $visit_id, $load_all_js_values, $tz, $repeat_index) = @_;
     my %params = ();
     $params{load_all_js_values} = booltostring($load_all_js_values);
     $params{visit_id} = $visit_id if defined $visit_id;
+    $params{repeat_index} = $repeat_index if defined $repeat_index;
     $params{tz} = $tz if $tz;
     return 'ecrfstatusentry/' . $listentry_id . '/' . $ecrf_id . '/ecrffieldvalues' . get_query_string(\%params);
 };
@@ -60,10 +62,11 @@ my $get_setecrffieldvalues_path_query = sub {
 };
 
 my $get_getecrffieldvaluessectionmaxindex_path_query = sub {
-    my ($listentry_id, $ecrf_id, $visit_id, $section) = @_;
+    my ($listentry_id, $ecrf_id, $visit_id, $section, $repeat_index) = @_;
     my %params = ();
     $params{section} = $section;
     $params{visit_id} = $visit_id if defined $visit_id;
+    $params{repeat_index} = $repeat_index if defined $repeat_index;
     return 'ecrfstatusentry/' . $listentry_id . '/' . $ecrf_id . '/ecrffieldvalues/maxindex' . get_query_string(\%params);
 };
 
@@ -85,17 +88,17 @@ sub new {
 
 sub get_item {
 
-    my ($listentry_id, $visit_id, $ecrffield_id, $index,$load_recursive,$restapi,$headers) = @_;
+    my ($listentry_id, $visit_id, $ecrffield_id, $index,$load_recursive,$restapi,$headers,$repeat_index) = @_;
     my $api = _get_api($restapi,$default_restapi);
-    return builditems_fromrows($api->get(&$get_item_path_query($listentry_id, $visit_id, $ecrffield_id, $index),$headers),$load_recursive,$restapi);
+    return builditems_fromrows($api->get(&$get_item_path_query($listentry_id, $visit_id, $ecrffield_id, $index, $repeat_index),$headers),$load_recursive,$restapi);
 
 }
 
 sub get_ecrffieldvalues {
 
-    my ($listentry_id, $ecrf_id, $visit_id, $load_all_js_values, $tz, $p, $sf, $load_recursive, $restapi, $headers) = @_;
+    my ($listentry_id, $ecrf_id, $visit_id, $load_all_js_values, $tz, $p, $sf, $load_recursive, $restapi, $headers, $repeat_index) = @_;
     my $api = _get_api($restapi,$default_restapi);
-    return builditems_fromrows($api->extract_collection_items($api->get($api->get_collection_page_query_uri(&$get_getecrffieldvalues_path_query($listentry_id, $ecrf_id, $visit_id, $load_all_js_values, $tz),$p,$sf),$headers),$p),$load_recursive,$restapi);
+    return builditems_fromrows($api->extract_collection_items($api->get($api->get_collection_page_query_uri(&$get_getecrffieldvalues_path_query($listentry_id, $ecrf_id, $visit_id, $load_all_js_values, $tz, $repeat_index),$p,$sf),$headers),$p),$load_recursive,$restapi);
 
 }
 
@@ -109,9 +112,9 @@ sub set_ecrffieldvalues {
 
 sub get_getecrffieldvaluessectionmaxindex {
 
-    my ($listentry_id, $ecrf_id, $visit_id, $section, $restapi,$headers) = @_;
+    my ($listentry_id, $ecrf_id, $visit_id, $section, $restapi,$headers,$repeat_index) = @_;
     my $api = _get_api($restapi,$default_restapi);
-    return $api->get(&$get_getecrffieldvaluessectionmaxindex_path_query($listentry_id, $ecrf_id, $visit_id, $section),$headers);
+    return $api->get(&$get_getecrffieldvaluessectionmaxindex_path_query($listentry_id, $ecrf_id, $visit_id, $section, $repeat_index),$headers);
 
 }
 

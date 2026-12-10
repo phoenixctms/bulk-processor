@@ -53,6 +53,7 @@ use CTSMS::BulkProcessor::Projects::ETL::EcrfImporter::Settings qw(
     
     $ecrf_name_column_name
     $ecrf_visit_column_name
+    $ecrf_repeat_index_column_name
     
     get_ecrf_columns
 );
@@ -379,7 +380,7 @@ sub _init_context {
     $context->{listentrytag_map} = { %{$context->{all_listentrytag_map}} };
 
     $context->{ecrf_map} = get_ecrf_map($context,1);
-    $context->{all_columns} = get_horizontal_cols($context, 10 ** ($colname_abbreviation{index_digits} // 2) - 1);
+    $context->{all_columns} = get_horizontal_cols($context, 10 ** ($colname_abbreviation{index_digits} // 2) - 1, 10 ** ($colname_abbreviation{repeat_index_digits} // 2) - 1);
 
     ($context->{all_column_map}, $keys, $values) = array_to_map($context->{all_columns},
         sub { my $item = shift; return $item->{colname}; },undef,'first');
@@ -525,12 +526,28 @@ sub _init_horizontal_record {
             $columns_changed = 1 if defined $context->{visit};
             undef $context->{visit};
         }
+        # the entry of repeatable eCRFs the row is for (zero-based); without it, the entry is part of the column names:
+        my $ecrf_repeat_index_col = length($ecrf_repeat_index_column_name) ? lc($ecrf_repeat_index_column_name) : '';
+        if (length($ecrf_repeat_index_col)
+            and exists $context->{record}->{$ecrf_repeat_index_col}
+            and length($context->{record}->{$ecrf_repeat_index_col})) {
+            my $repeat_index = $context->{record}->{$ecrf_repeat_index_col};
+            _error($context,"invalid repeat index '$repeat_index'") unless $repeat_index =~ /^[0-9]+$/;
+            $repeat_index = int($repeat_index);
+            unless (defined $context->{repeat_index} and $repeat_index == $context->{repeat_index}) {
+                $columns_changed = 1;
+            }
+            $context->{repeat_index} = $repeat_index;
+        } else {
+            $columns_changed = 1 if defined $context->{repeat_index};
+            undef $context->{repeat_index};
+        }
         
-        _info($context,"mapping columns for " . join('@',@ecrfvisit)) if scalar @ecrfvisit;
+        _info($context,"mapping columns for " . join('@',@ecrfvisit) . _get_repeat_label($context->{repeat_index})) if (scalar @ecrfvisit or defined $context->{repeat_index});
         
         if ($columns_changed) {
             $context->{listentrytag_map} = { %{$context->{all_listentrytag_map}} };
-            $context->{all_columns} = get_horizontal_cols($context, 10 ** ($colname_abbreviation{index_digits} // 2) - 1);
+            $context->{all_columns} = get_horizontal_cols($context, 10 ** ($colname_abbreviation{index_digits} // 2) - 1, 10 ** ($colname_abbreviation{repeat_index_digits} // 2) - 1);
             ($context->{all_column_map}, $keys, $values) = array_to_map($context->{all_columns},
                 sub { my $item = shift; return $item->{colname}; },undef,'first');
             undef $context->{columns};
@@ -612,6 +629,7 @@ sub _set_ecrf_values_horizontal {
     $context->{skip_columns} = {};
     $context->{last_ecrf} = undef;
     $context->{last_visit} = undef;
+    $context->{last_repeat_index} = undef;
     $context->{last_section} = undef;
     $context->{last_series} = undef;
     $context->{last_index} = undef;
@@ -624,6 +642,7 @@ sub _set_ecrf_values_horizontal {
 
     my $last_ecrf;
     my $last_visit;
+    my $last_repeat_index;
     my $last_section;
     my $last_series;
     my $last_index;
@@ -641,10 +660,11 @@ sub _set_ecrf_values_horizontal {
 
         $result &= _append_ecrffieldvalue_in($context,$colname,$context->{record}->{$colname});
 
-        # save on next eCRF or visit or section or section index:
+        # save on next eCRF or visit or entry or section or section index:
         if (defined $last_ecrf and (
                 $last_ecrf->{id} != $context->{last_ecrf}->{id}
                 or ($last_visit ? $last_visit->{id} : '') ne ($context->{last_visit} ? $context->{last_visit}->{id} : '')
+                or ($last_repeat_index // '') ne ($context->{last_repeat_index} // '')
                 or ($last_section // '') ne ($context->{last_section} // '')
                 or ($last_index // '') ne ($context->{last_index} // '')
             )) {
@@ -662,6 +682,7 @@ sub _set_ecrf_values_horizontal {
         }
         $last_ecrf = $context->{last_ecrf};
         $last_visit = $context->{last_visit};
+        $last_repeat_index = $context->{last_repeat_index};
         $last_section = $context->{last_section};
         $last_series = $context->{last_series};
         $last_index = $context->{last_index};
@@ -702,26 +723,23 @@ sub _clear_ecrf {
 
             my $ecrf_id = $column->{ecrffield}->{ecrf}->{id};
             $context->{clear_map}->{$listentry_id}->{$ecrf_id} //= {};
-            my $section_map = $context->{clear_map}->{$listentry_id}->{$ecrf_id};
 
             my $visit_id = undef;
             $visit_id = $column->{visit}->{id} if $column->{visit};
-            if (defined $visit_id) {
-                $context->{clear_map}->{$listentry_id}->{$ecrf_id}->{$visit_id} //= {};
-                $section_map = $context->{clear_map}->{$listentry_id}->{$ecrf_id}->{$visit_id};
-                next if ($context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}->{$visit_id}->{status}
-                    and $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}->{$visit_id}->{status}->{valueLockdown});
-            } else {
-                next if ($context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}->{status}
-                    and $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}->{status}->{valueLockdown});
-            }
+            my $repeat_index = $column->{repeat_index};
+            next unless _ecrf_entry_exists($context,$ecrf_id,$visit_id,$repeat_index);
+            my $entry_key = _get_ecrf_entry_key($visit_id,$repeat_index);
+            $context->{clear_map}->{$listentry_id}->{$ecrf_id}->{$entry_key} //= {};
+            my $section_map = $context->{clear_map}->{$listentry_id}->{$ecrf_id}->{$entry_key};
+            my $status = $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}->{$entry_key};
+            next if ($status and $status->{status} and $status->{status}->{valueLockdown});
 
             my $section = ($column->{ecrffield}->{section} // '');
             unless (exists $section_map->{$section}) {
                 my $values;
-                my $section_label = "eCRF '$column->{ecrffield}->{ecrf}->{name}" . (defined $column->{visit} ? '@' . $column->{visit}->{token} : '') . "' section '" . $section . "'";
+                my $section_label = "eCRF '$column->{ecrffield}->{ecrf}->{name}" . (defined $column->{visit} ? '@' . $column->{visit}->{token} : '') . _get_repeat_label($repeat_index) . "' section '" . $section . "'";
                 eval {
-                    $values = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfFieldValue::clear($listentry_id, $ecrf_id, $visit_id, $section);
+                    $values = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfFieldValue::clear($listentry_id, $ecrf_id, $visit_id, $section, undef, undef, $repeat_index);
                 };
                 if ($@) {
                     _warn_or_error($context,"error deleting $section_label values: " . $@);
@@ -746,6 +764,7 @@ sub _load_ecrf_status {
     my $listentry_id = $context->{probandlistentry}->{id};
 
     $context->{ecrfstatus_map} = {};
+    $context->{repeat_maxindex_map} = {};
 
     if (not exists $context->{ecrfstatus_map}->{$listentry_id}) {
         my $columns = $context->{columns};
@@ -761,38 +780,29 @@ sub _load_ecrf_status {
             my $visit_id = undef;
             $visit_id = $column->{visit}->{id} if $column->{visit};
 
+            my $repeat_index = $column->{repeat_index};
+            my $entry_exists = _ecrf_entry_exists($context,$ecrf_id,$visit_id,$repeat_index);
+            # of the entries of a repeatable eCRF that do not exist yet, only those to import:
+            next unless ($entry_exists or exists $context->{column_map}->{$column->{colname}});
+            my $entry_key = _get_ecrf_entry_key($visit_id,$repeat_index);
+
             my $log = 0;
             my $status;
-            if (defined $visit_id) {
-                $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id} //= {};
-                unless (exists $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}->{$visit_id}) {
-                    if ($context->{listentry_created}) {
-                        $status = undef;
-                    } else {
-                        $status = eval { CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfStatusEntry::get_item($listentry_id,$ecrf_id,$visit_id); };
-                    }
-                    $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}->{$visit_id} = $status;
-                    $log = 1;
-                    #$stats{$status ? $status->{status}->{name} : '<new>'} += 1;
-                    $ecrf_count += 1;
-                    $locked_status_count += 1 if ($status and $status->{status}->{valueLockdown});
+            $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id} //= {};
+            unless (exists $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}->{$entry_key}) {
+                if ($context->{listentry_created} or not $entry_exists) {
+                    $status = undef;
+                } else {
+                    $status = eval { CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfStatusEntry::get_item($listentry_id,$ecrf_id,$visit_id,undef,undef,undef,$repeat_index); };
                 }
-            } else {
-                unless (exists $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}) {
-                    if ($context->{listentry_created}) {
-                        $status = undef;
-                    } else {
-                        $status = eval { CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfStatusEntry::get_item($listentry_id,$ecrf_id,undef); };
-                    }
-                    $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id} = $status;
-                    $log = 1;
-                    #$stats{$status ? $status->{status}->{name} : '<new>'} += 1;
-                    $ecrf_count += 1;
-                    $locked_status_count += 1 if ($status and $status->{status}->{valueLockdown});
-                }
+                $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}->{$entry_key} = $status;
+                $log = 1;
+                #$stats{$status ? $status->{status}->{name} : '<new>'} += 1;
+                $ecrf_count += 1;
+                $locked_status_count += 1 if ($status and $status->{status}->{valueLockdown});
             }
             _info($context,'proband ' . $context->{probandlistentry}->{proband}->alias() . " eCRF '$column->{ecrffield}->{ecrf}->{name}" .
-                (defined $column->{visit} ? '@' . $column->{visit}->{token} : '') . "' status: " . ($status->{status} ? $status->{status}->{name} : '<new>'),1) if $log;
+                (defined $column->{visit} ? '@' . $column->{visit}->{token} : '') . _get_repeat_label($repeat_index) . "' status: " . ($status->{status} ? $status->{status}->{name} : '<new>'),1) if $log;
         }
         _info($context,"$ecrf_count eCRFs ($locked_status_count locked)");
     }
@@ -1084,12 +1094,9 @@ sub _get_ecrffieldvalue_editable {
     $visit_id = $column->{visit}->{id} if $column->{visit};
     my $index = $column->{index};
 
+    my $status_entry = $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}->{_get_ecrf_entry_key($visit_id,$column->{repeat_index})};
     my $status;
-    if (defined $visit_id) {
-        $status = $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}->{$visit_id}->{status};
-    } else {
-        $status = $context->{ecrfstatus_map}->{$listentry_id}->{$ecrf_id}->{status};
-    }
+    $status = $status_entry->{status} if $status_entry;
 
     if ($status and $status->{valueLockdown}) {
         _info($context,"skipping $ecrffield->{uniqueName} (eCRF status: $status->{name})",1);
@@ -1106,6 +1113,37 @@ sub _get_ecrffieldvalue_editable {
 
 }
 
+# key of one entry of an eCRF: the visit and, for a repeatable eCRF, the zero-based repeat index
+sub _get_ecrf_entry_key {
+    my ($visit_id,$repeat_index) = @_;
+    return ($visit_id // '') . '/' . ($repeat_index // '');
+}
+
+sub _get_repeat_label {
+    my ($repeat_index) = @_;
+    return (defined $repeat_index ? ' #' . ($repeat_index + 1) : '');
+}
+
+# an entry of a repeatable eCRF exists from its first save on
+sub _ecrf_entry_exists {
+    my ($context,$ecrf_id,$visit_id,$repeat_index) = @_;
+
+    return 1 unless defined $repeat_index;
+    return 0 if $context->{listentry_created};
+
+    my $listentry_id = $context->{probandlistentry}->{id};
+    $context->{repeat_maxindex_map} //= {};
+    $context->{repeat_maxindex_map}->{$listentry_id}->{$ecrf_id} //= {};
+    my $visit_map = $context->{repeat_maxindex_map}->{$listentry_id}->{$ecrf_id};
+    my $visit_key = ($visit_id // '');
+    unless (exists $visit_map->{$visit_key}) {
+        my $maxrepeatindex = eval { CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfStatusEntry::get_maxrepeatindex($listentry_id,$ecrf_id,$visit_id); };
+        $maxrepeatindex = undef unless length($maxrepeatindex);
+        $visit_map->{$visit_key} = $maxrepeatindex;
+    }
+    return (defined $visit_map->{$visit_key} and $repeat_index <= $visit_map->{$visit_key}) ? 1 : 0;
+}
+
 sub _get_ecrf_section_maxindex {
     my ($context) = @_;
 
@@ -1117,21 +1155,20 @@ sub _get_ecrf_section_maxindex {
 
     my $ecrf_id = $context->{last_ecrf}->{id};
     $context->{section_maxindex_map}->{$listentry_id}->{$ecrf_id} //= {};
-    my $section_map = $context->{section_maxindex_map}->{$listentry_id}->{$ecrf_id};
 
     my $visit_id = undef;
     $visit_id = $context->{last_visit}->{id} if $context->{last_visit};
-    if (defined $visit_id) {
-        $context->{section_maxindex_map}->{$listentry_id}->{$ecrf_id}->{$visit_id} //= {};
-        $section_map = $context->{section_maxindex_map}->{$listentry_id}->{$ecrf_id}->{$visit_id};
-    }
+    my $repeat_index = $context->{last_repeat_index};
+    my $entry_key = _get_ecrf_entry_key($visit_id,$repeat_index);
+    $context->{section_maxindex_map}->{$listentry_id}->{$ecrf_id}->{$entry_key} //= {};
+    my $section_map = $context->{section_maxindex_map}->{$listentry_id}->{$ecrf_id}->{$entry_key};
 
     my $section = ($context->{last_section} // '');
     unless (exists $section_map->{$section}) {
-        my $section_label = "eCRF '$context->{last_ecrf}->{name}" . (defined $context->{last_visit} ? '@' . $context->{last_visit}->{token} : '') . "' section '" . $section . "'";
+        my $section_label = "eCRF '$context->{last_ecrf}->{name}" . (defined $context->{last_visit} ? '@' . $context->{last_visit}->{token} : '') . _get_repeat_label($repeat_index) . "' section '" . $section . "'";
         my $maxindex;
         eval {
-            $maxindex = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfFieldValues::get_getecrffieldvaluessectionmaxindex($listentry_id, $ecrf_id, $visit_id, $section);
+            $maxindex = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfFieldValues::get_getecrffieldvaluessectionmaxindex($listentry_id, $ecrf_id, $visit_id, $section, undef, undef, $repeat_index);
         };
         $maxindex = undef unless length($maxindex);
         if ($@) {
@@ -1168,17 +1205,19 @@ sub _get_ecrffieldvalue_in {
         my $visit_id = undef;
         $visit_id = $column->{visit}->{id} if $column->{visit};
         my $index = $column->{index};
+        my $repeat_index = $column->{repeat_index};
 
         my %in = (
             ecrfFieldId => $ecrffield_id,
             visitId => $visit_id,
+            repeatIndex => $repeat_index,
             index => $index,
             listEntryId => $listentry_id,
         );
         my $old_value = undef;
         unless ($clear_sections or $clear_all_sections) {
             eval {
-                $old_value = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfFieldValues::get_item($listentry_id, $visit_id, $ecrffield_id, $index)->{rows}->[0];
+                $old_value = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfFieldValues::get_item($listentry_id, $visit_id, $ecrffield_id, $index, undef, undef, undef, $repeat_index)->{rows}->[0];
             };
             if ($@) {
                 my $error_code = get_ctsms_restapi_last_error();
@@ -1270,6 +1309,7 @@ sub _append_ecrffieldvalue_in {
             my $column = $context->{column_map}->{$colname};
             $context->{last_ecrf} = $column->{ecrffield}->{ecrf};
             $context->{last_visit} = $column->{visit};
+            $context->{last_repeat_index} = $column->{repeat_index};
             $context->{last_section} = $column->{ecrffield}->{section};
             $context->{last_series} = $column->{ecrffield}->{series};
             $context->{last_index} = $column->{index};
@@ -1427,7 +1467,7 @@ sub _get_last_ecrf_label {
     my ($context,$append_section) = @_;
     my $ecrf_label;
     if ($context->{last_ecrf}) {
-        $ecrf_label = "eCRF '$context->{last_ecrf}->{name}" . ($context->{last_visit} ? '@' . $context->{last_visit}->{token} : '') . "'";
+        $ecrf_label = "eCRF '$context->{last_ecrf}->{name}" . ($context->{last_visit} ? '@' . $context->{last_visit}->{token} : '') . _get_repeat_label($context->{last_repeat_index}) . "'";
         $ecrf_label .= " section '" . ($context->{last_section} // '') . "'" if $append_section;
         $ecrf_label .= (defined $context->{last_index} ? ' index ' . $context->{last_index} : '') if $append_section;
     }
@@ -1461,10 +1501,10 @@ sub _save_ecrf_values {
     };
     my $stats = get_values_stats($context,$out,sub {
             my $in_row = shift;
-            return ($in_row->{listEntryId} . '-' . $in_row->{ecrfFieldId} . '-' . ($in_row->{visitId} // '') . '-' . ($in_row->{index} // ''));
+            return ($in_row->{listEntryId} . '-' . $in_row->{ecrfFieldId} . '-' . ($in_row->{visitId} // '') . '-' . ($in_row->{repeatIndex} // '') . '-' . ($in_row->{index} // ''));
         },sub {
             my $out_row = shift;
-            return ($out_row->{listEntry}->{id} . '-' . $out_row->{ecrfField}->{id} . '-' . ($out_row->{visit} ? $out_row->{visit}->{id} : '') . '-' . ($out_row->{index} // ''));
+            return ($out_row->{listEntry}->{id} . '-' . $out_row->{ecrfField}->{id} . '-' . ($out_row->{visit} ? $out_row->{visit}->{id} : '') . '-' . ($out_row->{repeatIndex} // '') . '-' . ($out_row->{index} // ''));
         });
     $context->{in} = [];
     $ecrf_section_label //= _get_last_ecrf_label($context,1);

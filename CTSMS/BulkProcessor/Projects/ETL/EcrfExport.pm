@@ -524,9 +524,7 @@ NEXT_ECRF:
         if (not defined $context->{ecrf}) {
             $context->{ecrf} = shift @{$context->{api_ecrfs_page}};
             if (defined $context->{ecrf}) {
-                my @visits = @{$context->{ecrf}->{visits} // []};
-                push(@visits,{ id => undef, }) unless scalar @visits;
-                $context->{visits} = \@visits;
+                $context->{visits} = [ _get_ecrf_entries($context->{listentry}->{id},$context->{ecrf}) ];
                 $context->{visit} = undef;
             } else {
                 $context->{listentry} = undef;
@@ -543,14 +541,14 @@ NEXT_VISIT:
             if (defined $context->{visit}) {
                 $context->{api_values_page_total_count} = undef;
                 $context->{api_values_page_num} = 0; #roll over
-                $context->{ecrf_status} = eval { CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfStatusEntry::get_item($context->{listentry}->{id},$context->{ecrf}->{id},$context->{visit}->{id}) };
+                $context->{ecrf_status} = eval { CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfStatusEntry::get_item($context->{listentry}->{id},$context->{ecrf}->{id},$context->{visit}->{id},undef,undef,undef,$context->{visit}->{repeat_index}) };
                 if ($context->{signed} ? ($context->{ecrf_status} and $context->{ecrf_status}->{status}->{done})
                         : ($ecrf_data_include_undef_ecrf_status or $context->{ecrf_status})) {
                     _info($context,'proband ' . $context->{listentry}->{proband}->alias() . ": eCRF '$context->{ecrf}->{name}" .
-                          (defined $context->{visit}->{id} ? '@' . $context->{visit}->{token} : '') . "': " . ($context->{ecrf_status} ? $context->{ecrf_status}->{status}->{name} : '<new>'));                    
+                          _get_entry_label($context->{visit}) . "': " . ($context->{ecrf_status} ? $context->{ecrf_status}->{status}->{name} : '<new>'));                    
                 } else {
                     _info($context,($context->{signed} ? 'skipping unsigned' : 'skipping <new>') . ' - proband ' . $context->{listentry}->{proband}->alias() . ": eCRF '$context->{ecrf}->{name}" .
-                          (defined $context->{visit}->{id} ? '@' . $context->{visit}->{token} : '') . "': " . ($context->{ecrf_status} ? $context->{ecrf_status}->{status}->{name} : '<new>'),1);                    
+                          _get_entry_label($context->{visit}) . "': " . ($context->{ecrf_status} ? $context->{ecrf_status}->{status}->{name} : '<new>'),1);                    
                     $context->{visit} = undef;
                     $context->{ecrf_status} = undef;
                     goto NEXT_VISIT;
@@ -570,7 +568,7 @@ NEXT_VALUE:
             my $first = $context->{api_values_page_num} * $ecrf_data_api_values_page_size;
             _info($context,"fetch eCRF values page: " . $first . '-' . ($first + $ecrf_data_api_values_page_size) . ' of ' . (defined $context->{api_values_page_total_count} ? $context->{api_values_page_total_count} : '?'),not $show_page_progress);
             eval {
-                $context->{api_values_page} = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfFieldValues::get_ecrffieldvalues($context->{listentry}->{id},$context->{ecrf}->{id},$context->{visit}->{id},0, $timezone, $p, $sf, { _value => 1, _selectionValueMap => 1 })->{rows};
+                $context->{api_values_page} = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfFieldValues::get_ecrffieldvalues($context->{listentry}->{id},$context->{ecrf}->{id},$context->{visit}->{id},0, $timezone, $p, $sf, { _value => 1, _selectionValueMap => 1 }, undef, undef, $context->{visit}->{repeat_index})->{rows};
             };
             if ($@) {
                 $context->{api_values_page} = [];
@@ -622,6 +620,7 @@ sub _ecrf_data_vertical_items_to_row {
         push(@row, undef);
     }
     push(@row,$item->{visit} ? $item->{visit}->{token} : undef);
+    push(@row, defined $item->{repeatIndex} ? zerofill($item->{repeatIndex},$colname_abbreviation{repeat_index_digits}) : undef);
     push(@row,$item->{ecrfField}->{section});
     push(@row,$item->{ecrfField}->{id});
     push(@row, defined $item->{ecrfField}->{position} ? zerofill($item->{ecrfField}->{position},$colname_abbreviation{ecrffield_position_digits}) : undef);
@@ -639,7 +638,7 @@ sub _ecrf_data_vertical_items_to_row {
     push(@row,booltostring($item->{ecrfField}->{series}));
     push(@row, defined $item->{index} ? zerofill($item->{index},$colname_abbreviation{index_digits}) : undef);
     push(@row,join(',',CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfField::get_colnames(
-        ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, index => $item->{index},
+        ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, repeat_index => $item->{repeatIndex}, index => $item->{index},
         col_per_selection_set_value => $col_per_selection_set_value, %colname_abbreviation,
     )));
 
@@ -835,21 +834,21 @@ sub _ecrf_data_horizontal_items_to_row {
             if ($col_per_selection_set_value && $item->{ecrfField}->{field}->is_select_many()) {
                 if ($item->created) {
                     foreach my $colname (CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfField::get_colnames(
-                            ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, index => $item->{index},
+                            ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, repeat_index => $item->{repeatIndex}, index => $item->{index},
                             selectionValues => $item->{selectionValues},
                             col_per_selection_set_value => 1,
                             %colname_abbreviation,)) {
                         $value_map{$colname} = booltostring(1);
                     }
                     foreach my $colname (CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfField::get_colnames(
-                            ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, index => $item->{index},
+                            ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, repeat_index => $item->{repeatIndex}, index => $item->{index},
                             col_per_selection_set_value => 1,
                             %colname_abbreviation,)) {
                         $value_map{$colname} = booltostring(0) if not exists $value_map{$colname};
                     }
                 } else {
                     foreach my $colname (CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfField::get_colnames(
-                            ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, index => $item->{index},
+                            ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, repeat_index => $item->{repeatIndex}, index => $item->{index},
                             col_per_selection_set_value => 1,
                             %colname_abbreviation,)) {
                         $value_map{$colname} = undef;
@@ -857,7 +856,7 @@ sub _ecrf_data_horizontal_items_to_row {
                 }
             } else {
                 my ($colname) = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfField::get_colnames(
-                    ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, index => $item->{index},
+                    ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, repeat_index => $item->{repeatIndex}, index => $item->{index},
                     selectionValues => $item->{selectionValues},
                     col_per_selection_set_value => 0,
                     %colname_abbreviation,);
@@ -869,7 +868,7 @@ sub _ecrf_data_horizontal_items_to_row {
             }
         } else {
             my ($colname) = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfField::get_colnames(
-                ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, index => $item->{index},
+                ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, repeat_index => $item->{repeatIndex}, index => $item->{index},
                 %colname_abbreviation,);
             $value_map{$colname} = ($item->{ecrfField}->{field}->is_file() ? _get_ecrffieldvalue_file_value($context,$item,$colname) : $item->{_value});
         }
@@ -909,7 +908,7 @@ sub _insert_ecrf_data_horizontal_rows {
 sub _get_ecrffieldvalue_file_value {
     my ($context,$item,$colname) = @_;
     ($colname) = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfField::get_colnames(
-        ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, index => $item->{index},
+        ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, repeat_index => $item->{repeatIndex}, index => $item->{index},
         %colname_abbreviation,) unless defined $colname;
     return get_export_file_value($item,'ecrffieldvalue',$context->{listentry}->{proband}->{id},$colname,
         \&CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfFieldValue::download_file);
@@ -958,9 +957,7 @@ sub _get_ecrffieldvalues {
     my @jobs;
     foreach my $ecrfid (keys %{$context->{ecrf_map}}) {
         my $ecrf = $context->{ecrf_map}->{$ecrfid}->{ecrf};
-        my @visits = @{$ecrf->{visits} // []};
-        push(@visits,{ id => undef, }) unless scalar @visits;
-        foreach my $visit (@visits) {
+        foreach my $visit (_get_ecrf_entries($context->{listentry}->{id},$ecrf)) {
             push(@jobs,{
                 listentry_id => $context->{listentry}->{id},
                 alias => $context->{listentry}->{proband}->alias(),
@@ -968,6 +965,7 @@ sub _get_ecrffieldvalues {
                 ecrf_name => $ecrf->{name},
                 visit_id => $visit->{id},
                 visit_token => $visit->{token},
+                repeat_index => $visit->{repeat_index},
                 signed => $context->{signed},
             });
         }
@@ -993,6 +991,29 @@ sub _get_ecrffieldvalues {
         push(@values,@{$result->{values} // []});
     }
     return \@values;
+}
+
+# the visits of an eCRF (one without id if it has none); for a repeatable eCRF one item per existing entry,
+# with its zero-based repeat index
+sub _get_ecrf_entries {
+    my ($listentry_id,$ecrf) = @_;
+    my @visits = @{$ecrf->{visits} // []};
+    push(@visits,{ id => undef, }) unless scalar @visits;
+    return @visits unless $ecrf->{repeatable};
+    my @entries = ();
+    foreach my $visit (@visits) {
+        my $maxrepeatindex = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfStatusEntry::get_maxrepeatindex($listentry_id,$ecrf->{id},$visit->{id});
+        next unless length($maxrepeatindex);
+        foreach my $repeat_index (0..$maxrepeatindex) {
+            push(@entries,{ %$visit, repeat_index => $repeat_index, });
+        }
+    }
+    return @entries;
+}
+
+sub _get_entry_label {
+    my ($entry) = @_;
+    return (defined $entry->{id} ? '@' . $entry->{token} : '') . (defined $entry->{repeat_index} ? ' #' . ($entry->{repeat_index} + 1) : '');
 }
 
 sub _get_ecrffieldvalues_parallel {
@@ -1050,7 +1071,8 @@ sub _fetch_ecrf_visit_fieldvalues {
     my $listentry_id = $job->{listentry_id};
     my $ecrfid = $job->{ecrfid};
     my $visit_id = $job->{visit_id};
-    my $visit_label = defined $visit_id ? '@' . ($job->{visit_token} // '') : '';
+    my $repeat_index = $job->{repeat_index};
+    my $visit_label = _get_entry_label({ id => $visit_id, token => ($job->{visit_token} // ''), repeat_index => $repeat_index, });
     my $alias = $job->{alias};
     my $ecrf_name = $job->{ecrf_name};
     my $signed = $job->{signed};
@@ -1060,7 +1082,7 @@ sub _fetch_ecrf_visit_fieldvalues {
     my $included = 0;
     my $tid = threadid();
 
-    my $ecrf_status = eval { CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfStatusEntry::get_item($listentry_id,$ecrfid,$visit_id) };
+    my $ecrf_status = eval { CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfStatusEntry::get_item($listentry_id,$ecrfid,$visit_id,undef,undef,undef,$repeat_index) };
     my $status_name = $ecrf_status ? $ecrf_status->{status}->{name} : '<new>';
 
     if ($signed ? ($ecrf_status and $ecrf_status->{status}->{done})
@@ -1078,7 +1100,7 @@ sub _fetch_ecrf_visit_fieldvalues {
                 my $first = $api_values_page_num * $ecrf_data_api_values_page_size;
                 push(@logs,{ text => "fetch eCRF values page: " . $first . '-' . ($first + $ecrf_data_api_values_page_size) . ' of ' . (defined $api_values_page_total_count ? $api_values_page_total_count : '?'), debug => !$show_page_progress, tid => $tid });
                 eval {
-                    $api_values_page = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfFieldValues::get_ecrffieldvalues($listentry_id,$ecrfid,$visit_id,0, $timezone, $p, $sf, { _value => 1, _selectionValueMap => 1 })->{rows};
+                    $api_values_page = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfFieldValues::get_ecrffieldvalues($listentry_id,$ecrfid,$visit_id,0, $timezone, $p, $sf, { _value => 1, _selectionValueMap => 1 }, undef, undef, $repeat_index)->{rows};
                 };
                 if ($@) {
                     $api_values_page = [];

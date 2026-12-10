@@ -26,6 +26,7 @@ our @EXPORT_OK = qw(
 
     get_trial_list
     get_getecrffieldvaluessectionmaxindex
+    get_maxrepeatindex
 );
 
 
@@ -48,6 +49,12 @@ my $get_getecrffieldvaluessectionmaxindex_path_query = sub {
     $params{visit_id} = $visit_id if defined $visit_id;
     return 'ecrf/' . $ecrf_id . '/ecrffieldvalues/maxindex' . get_query_string(\%params);
 };
+my $get_maxrepeatindex_path_query = sub {
+    my ($ecrf_id, $visit_id) = @_;
+    my %params = ();
+    $params{visit_id} = $visit_id if defined $visit_id;
+    return 'ecrf/' . $ecrf_id . '/maxrepeatindex' . get_query_string(\%params);
+};
 
 
 my $fieldnames = [
@@ -61,6 +68,7 @@ my $fieldnames = [
     "modifiedTimestamp",
     "modifiedUser",
     "name",
+    "repeatable",
     "revision",
     "probandListStatus",
     "title",
@@ -105,6 +113,14 @@ sub get_getecrffieldvaluessectionmaxindex {
     my ($ecrf_id, $visit_id, $section, $restapi,$headers) = @_;
     my $api = _get_api($restapi,$default_restapi);
     return $api->get(&$get_getecrffieldvaluessectionmaxindex_path_query($ecrf_id, $visit_id, $section),$headers);
+
+}
+
+sub get_maxrepeatindex {
+
+    my ($ecrf_id, $visit_id, $restapi,$headers) = @_;
+    my $api = _get_api($restapi,$default_restapi);
+    return $api->get(&$get_maxrepeatindex_path_query($ecrf_id, $visit_id),$headers);
 
 }
 
