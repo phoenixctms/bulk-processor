@@ -31,6 +31,7 @@ my $default_commentchar = '#';
 my $LINE = 0;
 my $FIELD_START = 1;
 my $FIELD_STOP = 2;
+my $FIELD_UNQUOTED = 3; # a field without quotes, as csv writers put it if the value needs none
 
 my $error_sample_length = 30;
 
@@ -99,6 +100,8 @@ sub extractlines {
         if ($context->{instance}->{escape_quote_sequence} eq substr($$buffer_ref,$pos,$escape_quote_sequence_length)) {
             if ($state == $FIELD_START) {
                 $field .= $context->{instance}->{quote_char};
+            } elsif ($state == $FIELD_UNQUOTED) {
+                $field .= $context->{instance}->{escape_quote_sequence};
             } elsif ($state == $LINE and $escape_by_doubling) {
                 $field = '';
                 $state = $FIELD_STOP;
@@ -114,6 +117,8 @@ sub extractlines {
                 $state = $FIELD_START;
             } elsif ($state == $FIELD_START) {
                 $state = $FIELD_STOP;
+            } elsif ($state == $FIELD_UNQUOTED) {
+                $field .= $context->{instance}->{quote_char};
             } else {
                 fileprocessingerror($context->{filename},"csv parse error at line $context->{instance}->{line_number} near " . substr($$buffer_ref,$pos,$error_sample_length)
                     . '...',getlogger(__PACKAGE__)); # : unescaped field separator symbol
@@ -123,7 +128,7 @@ sub extractlines {
         } elsif ($context->{instance}->{field_separator} eq substr($$buffer_ref,$pos,$field_separator_length)) {
             if ($state == $FIELD_START) {
                 $field .= $context->{instance}->{field_separator};
-            } elsif ($state == $FIELD_STOP or $state == $LINE) {
+            } elsif ($state == $FIELD_STOP or $state == $FIELD_UNQUOTED or $state == $LINE) {
                 push(@fields,$context->{instance}->_encode($field));
                 $field = undef;
                 $state = $LINE;
@@ -132,7 +137,7 @@ sub extractlines {
         } elsif ($context->{instance}->{line_separator} eq substr($$buffer_ref,$pos,$line_separator_length)) {
             if ($state == $FIELD_START) {
                 $field .= $context->{instance}->{line_separator};
-            } elsif ($state == $FIELD_STOP) {
+            } elsif ($state == $FIELD_STOP or $state == $FIELD_UNQUOTED) {
                 push(@fields,$context->{instance}->_encode($field));
                 $field = undef;
                 push(@$lines,[@fields]);
@@ -149,7 +154,7 @@ sub extractlines {
             }
             $pos += $line_separator_length;
         } elsif ($comment_char_length > 0 and ($context->{instance}->{comment_char} eq substr($$buffer_ref,$pos,$comment_char_length))) {
-            if ($state == $FIELD_START) {
+            if ($state == $FIELD_START or $state == $FIELD_UNQUOTED) {
                 $field .= $context->{instance}->{comment_char};
                 $pos += $comment_char_length;
             } elsif ($state == $FIELD_STOP) {
@@ -170,8 +175,11 @@ sub extractlines {
                 $last_line_pos = $pos;
             }
         } else {
-            if ($state == $FIELD_START) {
+            if ($state == $FIELD_START or $state == $FIELD_UNQUOTED) {
                 $field .= substr($$buffer_ref,$pos,1);
+            } elsif ($state == $LINE) {
+                $field = substr($$buffer_ref,$pos,1);
+                $state = $FIELD_UNQUOTED;
             } else {
                 fileprocessingerror($context->{filename},"csv parse error at line $context->{instance}->{line_number} near " . substr($$buffer_ref,$pos,$error_sample_length)
                     . '...',getlogger(__PACKAGE__)); # : value not enclosed by field separator symbol
