@@ -17,6 +17,8 @@ use CTSMS::BulkProcessor::RestProcessor qw(
 use CTSMS::BulkProcessor::RestConnectors::CtsmsRestApi qw(_get_api);
 use CTSMS::BulkProcessor::RestItem qw();
 
+use CTSMS::BulkProcessor::Utils qw(booltostring);
+
 
 
 use CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry qw();
@@ -30,6 +32,8 @@ our @EXPORT_OK = qw(
 
     get_ecrffieldmaxselectionsetvaluecount
     get_inquirymaxselectionsetvaluecount
+    get_inquirycount
+    get_inquiryvisits
     get_probandlistentrymaxposition
 
     get_signup_list
@@ -65,6 +69,21 @@ my $get_ecrffieldmaxselectionsetvaluecount_path_query = sub {
 my $get_inquirymaxselectionsetvaluecount_path_query = sub {
     my ($id) = @_;
     return 'trial/' . $id . '/inquirymaxselectionsetvaluecount';
+};
+my $get_inquirycount_path_query = sub {
+    my ($id, $visit_id, $active, $active_signup) = @_;
+    my %params = ();
+    $params{visit_id} = $visit_id if defined $visit_id;
+    $params{active} = booltostring($active) if defined $active;
+    $params{active_signup} = booltostring($active_signup) if defined $active_signup;
+    return 'trial/' . $id . '/inquirycount' . get_query_string(\%params);
+};
+my $get_inquiryvisits_path_query = sub {
+    my ($id, $active, $active_signup) = @_;
+    my %params = ();
+    $params{active} = booltostring($active) if defined $active;
+    $params{active_signup} = booltostring($active_signup) if defined $active_signup;
+    return 'trial/' . $id . '/inquiryvisits' . get_query_string(\%params);
 };
 my $get_probandlistentrymaxposition_path_query = sub {
     my ($id) = @_;
@@ -129,6 +148,24 @@ sub get_ecrffieldmaxselectionsetvaluecount {
     my ($id,$restapi,$headers) = @_;
     my $api = _get_api($restapi,$default_restapi);
     return $api->get(&$get_ecrffieldmaxselectionsetvaluecount_path_query($id),$headers);
+
+}
+
+sub get_inquirycount {
+
+    # the inquiries of the visit, without visit the inquiries that are not assigned to visits
+    my ($id,$visit_id,$active,$active_signup,$restapi,$headers) = @_;
+    my $api = _get_api($restapi,$default_restapi);
+    return $api->get(&$get_inquirycount_path_query($id,$visit_id,$active,$active_signup),$headers);
+
+}
+
+sub get_inquiryvisits {
+
+    # the visits (plain rows) that inquiries of the trial are assigned to
+    my ($id,$active,$active_signup,$restapi,$headers) = @_;
+    my $api = _get_api($restapi,$default_restapi);
+    return $api->get(&$get_inquiryvisits_path_query($id,$active,$active_signup),$headers);
 
 }
 
@@ -214,20 +251,17 @@ sub transformitem {
         override_fields($item,$load_recursive);
         my $field = "_activeInquiryCount";
         if ($load_recursive->{$field}) {
-            my $p = { page_size => 0, };
-            my $inquiries = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry::get_trial_list(
-                $item->{id},
-                undef,
-                1,
-                1,
-                $p,
-                undef,
-                $load_recursive,$restapi);
-            $item->{$field} = $p->{total_count};
-            $item->{_listentryInquiriesNa} = ((($item->{inquiryValueInputEnabled} and not $item->{status}->{lockdown}) and $item->{_activeInquiryCount} > 0) ? 0 : 1);
-            $item->{_signupInquiriesNa} = ((($item->{inquiryValueInputEnabled} and not $item->{status}->{lockdown}) and $item->{signupInquiries} and $item->{_activeInquiryCount} > 0) ? 0 : 1);
+            # the inquiries that are not assigned to visits. those of a visit are counted when its values are loaded (Signup visit link)
+            set_active_inquiry_count($item,get_inquirycount($item->{id},undef,undef,1,$restapi) || 0);
         }
     }
+}
+
+sub set_active_inquiry_count {
+    my ($item,$count) = @_;
+    $item->{_activeInquiryCount} = $count;
+    $item->{_listentryInquiriesNa} = ((($item->{inquiryValueInputEnabled} and not $item->{status}->{lockdown}) and $item->{_activeInquiryCount} > 0) ? 0 : 1);
+    $item->{_signupInquiriesNa} = ((($item->{inquiryValueInputEnabled} and not $item->{status}->{lockdown}) and $item->{signupInquiries} and $item->{_activeInquiryCount} > 0) ? 0 : 1);
 }
 
 sub get_item_path {

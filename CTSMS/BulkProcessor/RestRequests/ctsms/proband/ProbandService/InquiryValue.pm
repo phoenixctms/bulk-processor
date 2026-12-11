@@ -61,9 +61,9 @@ my $download_file_path_query = sub {
     return 'inquiryvalue/' . $id . '/file';
 };
 my $get_clear_path_query = sub {
-    my ($proband_id, $trial_id, $category) = @_;
+    my ($proband_id, $trial_id, $category, $visit_id) = @_;
     my %params = ();
-    #$params{visit_id} = $visit_id if defined $visit_id;
+    $params{visit_id} = $visit_id if defined $visit_id;
     $params{category} = $category if defined $category;
     return 'proband/' . $proband_id . '/inquiryvalues/' . $trial_id . get_query_string(\%params);
 };
@@ -85,6 +85,7 @@ my $fieldnames = [
     "timeValue",
     "timestampValue",
     "version",
+    "visit",
 ];
 
 sub new {
@@ -108,9 +109,9 @@ sub get_item {
 
 sub clear {
 
-    my ($proband_id, $trial_id, $category, $restapi,$headers) = @_;
+    my ($proband_id, $trial_id, $category, $restapi,$headers,$visit_id) = @_;
     my $api = _get_api($restapi,$default_restapi);
-    return builditems_fromrows($api->delete(&$get_clear_path_query($proband_id, $trial_id, $category),$headers));
+    return builditems_fromrows($api->delete(&$get_clear_path_query($proband_id, $trial_id, $category, $visit_id),$headers));
 
 }
 

@@ -222,7 +222,7 @@ Dancer::get('/inquiry',sub {
 
             applyCalculatedValueBtnLabel => Dancer::Plugin::I18N::localize('apply_calculated_value_btn_label'),
 
-            inquiriesGridHeader => Dancer::Plugin::I18N::localize('inquiries_grid_header',$trial->{name}),
+            inquiriesGridHeader => Dancer::Plugin::I18N::localize('inquiries_grid_header',_get_inquiries_name($trial)),
             inquiriesPbarTemplate => Dancer::Plugin::I18N::localize('inquiries_pbar_template'),
 
             sketchToggleRegionTooltip => Dancer::Plugin::I18N::localize('sketch_toggle_region_tooltip'),
@@ -461,7 +461,11 @@ sub clear_listentry_mode {
 
 sub keep_listentry_mode {
     if (listentry_mode()) {
-        Dancer::forward('/inquiry', { beacon => Dancer::session('listentry')->{beacon} }, { method => 'GET' });
+        # the visit of the link is kept, eg. when the language is switched:
+        my $forward_params = { beacon => Dancer::session('listentry')->{beacon} };
+        my $visit_id = _get_visit_id();
+        $forward_params->{visit} = $visit_id if defined $visit_id;
+        Dancer::forward('/inquiry', $forward_params, { method => 'GET' });
         return 1;
     }
     return 0;
@@ -603,6 +607,8 @@ sub _save_listentry {
                     }
                 }
 
+                return 0 unless _save_visit($trial,$params->{'visit'},$log_prefix);
+
                 my $trial_inquiries_saved_map = Dancer::session('trial_inquiries_saved_map') // {};
                 my $inquiry_page = Dancer::session('inquiry_page');
                 if ($listentry_load_all_existing_inquiryvalues and not defined $inquiry_page and not exists $trial_inquiries_saved_map->{$trial->{id}}) {
@@ -617,7 +623,8 @@ sub _save_listentry {
                                 foreach my $inquiry_value (@{$values->{rows}}) {
                                     $count++;
                                     unless ($inquiry_value->{id}) {
-                                        $inquiry_page = int($count / $fields_per_page);
+                                        # the page of the first field without a saved value ($count is 1-based):
+                                        $inquiry_page = int(($count - 1) / $fields_per_page);
                                         #Dancer::debug("start showing page $inquiry_page");
                                         last;
                                     }
@@ -666,6 +673,52 @@ sub _save_listentry {
     return 1;
 }
 
+sub _get_visit_id {
+    # the visit of the link (listentry mode). without visit, the inquiries that are not assigned to visits are shown
+    return Dancer::session('inquiry_visit_id');
+}
+
+sub _get_inquiries_name {
+    my $trial = shift;
+    my $visit = Dancer::session('inquiry_visit');
+    return $visit->{uniqueName} if ($visit and defined $visit->{uniqueName} and length($visit->{uniqueName}) > 0);
+    return $trial->{name};
+}
+
+sub _save_visit {
+    my ($trial,$visit_id,$log_prefix) = @_;
+    $visit_id = undef unless (defined $visit_id and length($visit_id) > 0);
+    my $session_visit_id = _get_visit_id();
+    return 1 if (($visit_id // '') eq ($session_visit_id // ''));
+    my $visit;
+    if (defined $visit_id) {
+        if ($visit_id =~ /^\d+$/) {
+            eval {
+                ($visit) = grep { $_->{id} == $visit_id; } @{CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Trial::get_inquiryvisits(
+                    $trial->{id},undef,1,$restapi) // []};
+            };
+            Dancer::error("failed to load inquiry visits: " . $@) if $@;
+        }
+        unless ($visit) {
+            Dancer::debug($log_prefix . "visit id $visit_id has no inquiries");
+            set_error(Dancer::Plugin::I18N::localize('error_inquiries_na'));
+            Dancer::forward('/proband', undef, { method => 'GET' });
+            return 0;
+        }
+    }
+    Dancer::debug($log_prefix . 'switching to ' . ($visit ? "visit id $visit_id" : 'inquiries without visit'));
+    # the saved values, the unsaved input and the page belong to the previous visit:
+    my $trial_inquiries_saved_map = Dancer::session('trial_inquiries_saved_map') // {};
+    delete $trial_inquiries_saved_map->{$trial->{id}};
+    Dancer::session('trial_inquiries_saved_map',$trial_inquiries_saved_map);
+    _delete_posted_uploads(Dancer::session('posted_inquiries_map_' . $trial->{id}));
+    Dancer::session('posted_inquiries_map_' . $trial->{id},undef);
+    Dancer::session('inquiry_page',undef);
+    Dancer::session('inquiry_visit_id',$visit_id);
+    Dancer::session('inquiry_visit',$visit);
+    return 1;
+}
+
 sub _load_inquiryvalues {
     my ($trial,$p,$load_all_js_values) = @_;
     my $values = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::InquiryValues::get_inquiryvalues(
@@ -678,7 +731,8 @@ sub _load_inquiryvalues {
         ($convert_timezone ? undef : get_input_timezone()),
         $p,
         undef,
-        { _selectionSetValueMap => 1, _inputFieldSelectionSelectionSetValueMap => 1 },$restapi);
+        { _selectionSetValueMap => 1, _inputFieldSelectionSelectionSetValueMap => 1 },$restapi,undef,
+        _get_visit_id());
     my $posted_inquiries_map = Dancer::session('posted_inquiries_map_' . $trial->{id}) // {};
     my $strokes_id_map = Dancer::session('strokes_id_map') // {};
     my $trial_inquiries_saved_map = Dancer::session('trial_inquiries_saved_map') // {}; #when saved somwhere else meantime; optional..?
@@ -701,7 +755,8 @@ sub _load_inquiryvalues {
     }
     $trial_inquiries_saved_map->{$trial->{id}} = $inquiries_saved_map;
     Dancer::session('trial_inquiries_saved_map', $trial_inquiries_saved_map);
-    $trial->{_activeInquiryCount} = $p->{total_count};
+    # the count of the shown inquiries (of the visit, or those without visit):
+    CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Trial::set_active_inquiry_count($trial,$p->{total_count});
     CTSMS::BulkProcessor::Projects::WebApps::Signup::Controller::Trial::set_inquiry_counts($trial,$inquiries_saved_map,$posted_inquiries_map);
     Dancer::session('trial',$trial);
     Dancer::session('strokes_id_map',$strokes_id_map);
@@ -1045,6 +1100,7 @@ sub _save_page_params {
 sub _get_inquiryvalues_in {
     my ($posted_inquiries_map,$inquiries_saved_map) = @_;
     my $proband_id = Dancer::session('proband_id');
+    my $visit_id = _get_visit_id();
     my $strokes_id_map = Dancer::session('strokes_id_map') // {};
     my @result = ();
     my @files = ();
@@ -1108,6 +1164,7 @@ sub _get_inquiryvalues_in {
         }
         $in{inquiryId} = $inquiry_id;
         $in{probandId} = $proband_id;
+        $in{visitId} = $visit_id;
         push(@result,\%in);
     }
 

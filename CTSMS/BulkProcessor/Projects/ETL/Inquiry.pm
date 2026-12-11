@@ -33,6 +33,7 @@ use CTSMS::BulkProcessor::LogError qw(
 );
 
 use CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry qw();
+use CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Trial qw();
 
 use CTSMS::BulkProcessor::Array qw(array_to_map);
 
@@ -41,6 +42,7 @@ our @ISA = qw(Exporter);
 our @EXPORT_OK = qw(
     get_horizontal_cols
     get_category_map
+    get_inquiry_views
 );
 
 my $max_colname_length_warn = 64;
@@ -50,25 +52,32 @@ sub get_horizontal_cols {
     my @columns = ();
     foreach my $category (keys %{$context->{category_map}}) {
         foreach my $inquiry (@{$context->{category_map}->{$category}}) {
-            my @colnames = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry::get_colnames(
-                inquiry => $inquiry,
-
-                col_per_selection_set_value => $col_per_selection_set_value,
-                %colname_abbreviation,
-            );
-            my @selectionSetValues = @{$inquiry->{field}->{selectionSetValues} // []};
-            #push(@selectionSetValues,undef) unless scalar @selectionSetValues;
-            for (my $i = 0; $i <= $#colnames; $i++) {
-                my $column = {
+            # an inquiry that is assigned to visits has a value (and columns) per visit:
+            my @visits = @{$inquiry->{visits} // []};
+            @visits = (undef) unless scalar @visits;
+            foreach my $visit (@visits) {
+                my @colnames = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry::get_colnames(
                     inquiry => $inquiry,
-                    colname => $colnames[$i],
-                };
-                if ($col_per_selection_set_value and $inquiry->{field}->is_select_many()) {
-                    $column->{colnames} = \@colnames;
-                    $column->{selection_set_value} = $selectionSetValues[$i];
+                    visit => $visit,
+
+                    col_per_selection_set_value => $col_per_selection_set_value,
+                    %colname_abbreviation,
+                );
+                my @selectionSetValues = @{$inquiry->{field}->{selectionSetValues} // []};
+                #push(@selectionSetValues,undef) unless scalar @selectionSetValues;
+                for (my $i = 0; $i <= $#colnames; $i++) {
+                    my $column = {
+                        inquiry => $inquiry,
+                        visit => $visit,
+                        colname => $colnames[$i],
+                    };
+                    if ($col_per_selection_set_value and $inquiry->{field}->is_select_many()) {
+                        $column->{colnames} = \@colnames;
+                        $column->{selection_set_value} = $selectionSetValues[$i];
+                    }
+                    push(@columns,$column);
                 }
-                push(@columns,$column);
-            }            
+            }
         }
     }
 
@@ -94,6 +103,13 @@ sub get_horizontal_cols {
         _info($context,(scalar @columns) . " columns, max column name length: $max_colname_length",0);
     }
     return \@columns;
+}
+
+sub get_inquiry_views {
+    # the visit ids to fetch a proband's inquiry values for: undef (the inquiries that are not assigned to visits), then each visit with inquiries
+    my ($context) = @_;
+    my $visits = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Trial::get_inquiryvisits($context->{inquiry_trial}->{id},$active,$active_signup) // [];
+    return [ undef, map { $_->{id}; } @$visits ];
 }
 
 sub get_category_map {
