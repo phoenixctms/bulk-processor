@@ -202,6 +202,7 @@ Dancer::get('/inquiry',sub {
             apiError => get_error(1),
             saveAllPages => ($save_all_pages ? \1 : \0),
             trial => $trial,
+            visit => (_get_visit_id() // ''),
             trialBase64 => to_json_base64($trial),
             probandBase64 => to_json_base64(Dancer::session('proband_out')),
             # the address is optional on the contact page, so there may be none (to_json takes no undef):
@@ -347,6 +348,7 @@ Dancer::post('/inquiries',sub {
     my $params = Dancer::params();
 
     my $trial = Dancer::session('trial');
+    return json_error(HTTP::Status::HTTP_NOT_FOUND,undef,Dancer::Plugin::I18N::localize('error_inquiries_na')) unless _restore_page_visit($trial);
     
     return get_paginated_response($params,sub { my $p = shift;
         my ($values,$posted_inquiries_map,$strokes_id_map,$trial_inquiries_saved_map,$inquiries_saved_map) = _load_inquiryvalues($trial,$p,$params->{load_all_js_values});
@@ -382,6 +384,7 @@ Dancer::post('/inquiry/savepage',sub {
     my $ajax_error;
     return $ajax_error if $ajax_error = CTSMS::BulkProcessor::Projects::WebApps::Signup::Controller::Trial::check_selected_ajax();
     my $trial = Dancer::session('trial');
+    return json_error(HTTP::Status::HTTP_NOT_FOUND,undef,Dancer::Plugin::I18N::localize('error_inquiries_na')) unless _restore_page_visit($trial);
     my $posted_inquiries_map = _save_page_params($trial,$save_all_pages);
     if ($save_all_pages) {
         CTSMS::BulkProcessor::Projects::WebApps::Signup::Controller::Trial::set_inquiry_counts($trial,undef,$posted_inquiries_map);
@@ -415,7 +418,8 @@ Dancer::post('/inquiry/savepage',sub {
 Dancer::post('/inquiry',sub {
     return unless CTSMS::BulkProcessor::Projects::WebApps::Signup::Controller::Trial::check_selected();
     my $trial = Dancer::session('trial');
-    my $inquiry_page = Dancer::session('inquiry_page');
+    return Dancer::forward('/proband', undef, { method => 'GET' }) unless _restore_page_visit($trial);
+    my $inquiry_page = Dancer::session('inquiry_page') // 0;
     my $posted_inquiries_map = _save_page_params($trial,$save_all_pages);
 
     return check_done(sub {
@@ -613,29 +617,8 @@ sub _save_listentry {
                 my $inquiry_page = Dancer::session('inquiry_page');
                 if ($listentry_load_all_existing_inquiryvalues and not defined $inquiry_page and not exists $trial_inquiries_saved_map->{$trial->{id}}) {
                     # preload all values, to indicate what was saved already.
-                    my $p = { page_num => 1, total_count => undef }; #page_size => $fields_per_page,
-                    my $count = 0;
-                    while (1) {
-                        my ($values) = _load_inquiryvalues($trial,$p,0);
-                        if (scalar @{$values->{rows}} > 0) {
-                            Dancer::debug((scalar @{$values->{rows}}) . " inquiry values preloaded");
-                            unless (defined $inquiry_page) {
-                                foreach my $inquiry_value (@{$values->{rows}}) {
-                                    $count++;
-                                    unless ($inquiry_value->{id}) {
-                                        # the page of the first field without a saved value ($count is 1-based):
-                                        $inquiry_page = int(($count - 1) / $fields_per_page);
-                                        #Dancer::debug("start showing page $inquiry_page");
-                                        last;
-                                    }
-                                }
-                            }
-                            $p->{page_num} += 1;
-                        } else {
-                            last;
-                        }
-                    }
-                }                
+                    $inquiry_page = _preload_inquiryvalues($trial);
+                }
                 
                 $trial_inquiries_saved_map = Dancer::session('trial_inquiries_saved_map') // {};
                 my $inquiries_saved_map = $trial_inquiries_saved_map->{$trial->{id}} // {};                
@@ -716,6 +699,56 @@ sub _save_visit {
     Dancer::session('inquiry_page',undef);
     Dancer::session('inquiry_visit_id',$visit_id);
     Dancer::session('inquiry_visit',$visit);
+    return 1;
+}
+
+sub _preload_inquiryvalues {
+    # loads all values of the shown inquiries, so the session knows what is saved already.
+    # returns the page of the first field without a saved value.
+    my ($trial) = @_;
+    my $inquiry_page;
+    my $p = { page_num => 1, total_count => undef }; #page_size => $fields_per_page,
+    my $count = 0;
+    while (1) {
+        my ($values) = _load_inquiryvalues($trial,$p,0);
+        if (scalar @{$values->{rows}} > 0) {
+            Dancer::debug((scalar @{$values->{rows}}) . " inquiry values preloaded");
+            unless (defined $inquiry_page) {
+                foreach my $inquiry_value (@{$values->{rows}}) {
+                    $count++;
+                    unless ($inquiry_value->{id}) {
+                        # the page of the first field without a saved value ($count is 1-based):
+                        $inquiry_page = int(($count - 1) / $fields_per_page);
+                        last;
+                    }
+                }
+            }
+            $p->{page_num} += 1;
+        } else {
+            last;
+        }
+    }
+    return $inquiry_page;
+}
+
+sub _restore_page_visit {
+    # a page posts the visit it shows. if the session shows another visit meanwhile (the link of
+    # another visit was opened in a second tab), switch back, so the input is saved for its visit.
+    my ($trial) = @_;
+    return 1 unless listentry_mode();
+    my $params = Dancer::params();
+    return 1 unless exists $params->{'visit'};
+    my $visit_id = $params->{'visit'};
+    $visit_id = undef unless (defined $visit_id and length($visit_id) > 0);
+    return 1 if (($visit_id // '') eq (_get_visit_id() // ''));
+    return 0 unless _save_visit($trial,$visit_id,'page of another visit: ');
+    eval {
+        _preload_inquiryvalues($trial) if $listentry_load_all_existing_inquiryvalues;
+    };
+    if ($@) {
+        Dancer::error("failed to load inquiry values: " . $@);
+        return 0;
+    }
     return 1;
 }
 

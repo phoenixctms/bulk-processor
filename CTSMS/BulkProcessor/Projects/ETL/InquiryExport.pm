@@ -369,7 +369,7 @@ sub _inquiry_data_vertical_items_to_row {
     push(@row,join($selection_set_value_separator,map { local $_ = $_; $_->{name}; } @{$item->{inquiry}->{field}->{selectionSetValues}}));
     push(@row,join($selection_set_value_separator,map { local $_ = $_; $_->{value}; } @{$item->{inquiry}->{field}->{selectionSetValues}}));    
     push(@row,booltostring($item->{inquiry}->{optional}));
-    push(@row,$item->{visit} ? $item->{visit}->{token} : undef);
+    push(@row,$item->{visit} ? $item->{visit}->{token} : ''); # not null, as it is part of the key
 
     push(@row,join(',',CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry::get_colnames(
         inquiry => $item->{inquiry},

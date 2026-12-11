@@ -2197,7 +2197,7 @@ function _loadPage(context,ajaxContext,callback,ui,updateUi) {
                 $.ajax({
 
                     url: context.uriBase + '/inquiries',
-                    data: { rows: ui.rows, first: ui.first, load_all_js_values: (context.init ? 1 : 0) },
+                    data: { rows: ui.rows, first: ui.first, load_all_js_values: (context.init ? 1 : 0), visit: (context.visit != null ? context.visit : '') },
 
                     context: ajaxContext,
                     success: function(data, textStatus, jqXHR) {
