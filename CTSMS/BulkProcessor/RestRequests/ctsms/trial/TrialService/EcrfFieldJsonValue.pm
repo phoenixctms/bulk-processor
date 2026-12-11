@@ -33,6 +33,7 @@ my $fieldnames = [
     "section",
     "sectionLocalized",
     "index",
+    "repeatIndex",
     "series",
     "inputFieldSelectionSetValues",
     "inputFieldType",
