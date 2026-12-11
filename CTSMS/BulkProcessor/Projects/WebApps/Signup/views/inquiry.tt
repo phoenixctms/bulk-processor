@@ -1,5 +1,6 @@
 <form id="form" action="[% request.uri_base %]/inquiry" method="post" enctype="multipart/form-data" autocomplete="off">
 <input type="submit" name="ts" id="ts" value="[% ts %]" class="ui-helper-hidden"/>
+<input type="hidden" name="visit" value="[% session.inquiry_visit_id %]"/>
 
 [% PROCESS
   headline.tt title = l('inquiry_title',session.trial.name), 
