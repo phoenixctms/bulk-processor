@@ -62,6 +62,7 @@ sub _set_expected_fieldnames {
         'selectionset_names',
         'selectionset_values',        
         'inquiry_optional',
+        'visit',
 
 
         'horizontal_colnames',
@@ -82,7 +83,7 @@ sub _set_expected_fieldnames {
 }
 
 
-my $primarykey_fieldnames = [ 'proband_id','inquiry_category','inquiry_position','value_version' ];
+my $primarykey_fieldnames = [ 'proband_id','inquiry_category','inquiry_position','visit','value_version' ];
 my $indexes = {
     $tablename . '_inquiry_category_position' => [ 'inquiry_category(32)','inquiry_position(32)' ],
 

@@ -73,6 +73,7 @@ my $fieldnames = [
     "title",
     "titleL10nKey",
     "ref",
+    "visits",
 ];
 
 sub new {
@@ -151,6 +152,8 @@ sub TO_JSON {
 sub get_colnames {
     my %params = @_;
     my ($inquiry,
+        $visit,
+        $abbreviate_visit_code,
         $get_colname_parts_code,
         $ignore_external_ids,
         $abbreviate_category_code,
@@ -161,6 +164,8 @@ sub get_colnames {
         $selectionValues,
         $sanitize_colname_symbols_code) = @params{qw/
             inquiry
+            visit
+            abbreviate_visit_code
             get_colname_parts_code
             ignore_external_ids
             abbreviate_category_code
@@ -179,7 +184,8 @@ sub get_colnames {
     $selectionSetValues //= [];
     my @colnames = ();
     my $prefix;
-    my @parts = &$get_colname_parts_code($inquiry);
+    # $visit: the visit of the value, for an inquiry that is assigned to visits (a value per visit)
+    my @parts = &$get_colname_parts_code($inquiry,$visit);
     unless ((scalar @parts) > 0) {
         my $external_id_used = 0;
         if (not $ignore_external_ids and defined $inquiry->{externalId} and length($inquiry->{externalId}) > 0) {
@@ -200,6 +206,11 @@ sub get_colnames {
             push(@parts,&$abbreviate_category_code($inquiry->{category})) if length($inquiry->{category}) > 0;
             push(@parts,zerofill($inquiry->{position},$inquiry_position_digits));
             push(@parts,&$abbreviate_inputfield_name_code($inquiry->{field}->{nameL10nKey},$inquiry->{field}->{id}));
+        }
+        if (defined $visit) {
+            $abbreviate_visit_code = sub { return shift; } unless 'CODE' eq ref $abbreviate_visit_code;
+            my $visit_token = &$abbreviate_visit_code($visit->{token},$visit->{title},$visit->{id});
+            push(@parts,$visit_token) if defined $visit_token and length($visit_token) > 0;
         }
         $prefix = 'i' unless $external_id_used; # i for Inquiry
     }

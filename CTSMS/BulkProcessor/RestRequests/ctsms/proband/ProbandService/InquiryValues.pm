@@ -35,12 +35,16 @@ our @EXPORT_OK = qw(
 
 my $default_restapi = \&get_ctsms_restapi;
 my $get_item_path_query = sub {
-    my ($proband_id, $inquiry_id) = @_;
-    return 'proband/' . $proband_id . '/inquiryvalue/' . $inquiry_id;
+    my ($proband_id, $inquiry_id, $visit_id) = @_;
+    my %params = ();
+    $params{visit_id} = $visit_id if defined $visit_id;
+    return 'proband/' . $proband_id . '/inquiryvalue/' . $inquiry_id . get_query_string(\%params);
 };
 my $get_getinquiryvalues_path_query = sub {
-    my ($proband_id, $trial_id, $active, $active_signup, $sort, $load_all_js_values, $tz) = @_;
+    my ($proband_id, $trial_id, $active, $active_signup, $sort, $load_all_js_values, $tz, $visit_id) = @_;
     my %params = ();
+    # the inquiries of the visit, without visit the inquiries that are not assigned to visits:
+    $params{visit_id} = $visit_id if defined $visit_id;
     $params{active} = booltostring($active) if defined $active;
     $params{active_signup} = booltostring($active_signup) if defined $active_signup;
     $params{sort} = booltostring($sort);
@@ -90,17 +94,17 @@ sub new {
 
 sub get_item {
 
-    my ($proband_id,$inquiry_id,$load_recursive,$restapi,$headers) = @_;
+    my ($proband_id,$inquiry_id,$load_recursive,$restapi,$headers,$visit_id) = @_;
     my $api = _get_api($restapi,$default_restapi);
-    return builditems_fromrows($api->get(&$get_item_path_query($proband_id,$inquiry_id),$headers),$load_recursive,$restapi);
+    return builditems_fromrows($api->get(&$get_item_path_query($proband_id,$inquiry_id,$visit_id),$headers),$load_recursive,$restapi);
 
 }
 
 sub get_inquiryvalues {
 
-    my ($proband_id,$trial_id,$active,$active_signup, $sort, $load_all_js_values, $tz, $p, $sf, $load_recursive, $restapi, $headers) = @_;
+    my ($proband_id,$trial_id,$active,$active_signup, $sort, $load_all_js_values, $tz, $p, $sf, $load_recursive, $restapi, $headers, $visit_id) = @_;
     my $api = _get_api($restapi,$default_restapi);
-    return builditems_fromrows($api->extract_collection_items($api->get($api->get_collection_page_query_uri(&$get_getinquiryvalues_path_query($proband_id,$trial_id,$active,$active_signup, $sort, $load_all_js_values, $tz),$p,$sf),$headers),$p),$load_recursive,$restapi);
+    return builditems_fromrows($api->extract_collection_items($api->get($api->get_collection_page_query_uri(&$get_getinquiryvalues_path_query($proband_id,$trial_id,$active,$active_signup, $sort, $load_all_js_values, $tz, $visit_id),$p,$sf),$headers),$p),$load_recursive,$restapi);
 
 }
 

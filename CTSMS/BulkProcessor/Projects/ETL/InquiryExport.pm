@@ -72,6 +72,7 @@ use CTSMS::BulkProcessor::Projects::ETL::Job qw(
 use CTSMS::BulkProcessor::Projects::ETL::Inquiry qw(
     get_horizontal_cols
     get_category_map
+    get_inquiry_views
 );
 
 use CTSMS::BulkProcessor::Projects::ETL::ProbandCriteria qw(
@@ -274,6 +275,7 @@ sub _init_inquiry_data_vertical_context {
     $context->{inquiry_trial} = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Trial::get_item($inquiry_trial_id);
 
     $context->{inquirymaxselectionsetvaluecount} = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Trial::get_inquirymaxselectionsetvaluecount($context->{inquiry_trial}->{id});
+    $context->{inquiry_views} = get_inquiry_views($context);
     _info($context,"max number of selection set values: $context->{inquirymaxselectionsetvaluecount}",0);
 
     $context->{error_count} = 0;
@@ -303,6 +305,9 @@ NEXT_PROBAND:
         if (not defined $context->{proband}) {
             $context->{proband} = shift @{$context->{api_probands_page}};
             if (defined $context->{proband}) {
+                # the values without visit, then those of each visit:
+                $context->{views} = [ @{$context->{inquiry_views}} ];
+                $context->{visit_id} = shift @{$context->{views}};
                 $context->{api_values_page_total_count} = undef;
                 $context->{api_values_page_num} = 0; #roll over
              } else {
@@ -310,6 +315,7 @@ NEXT_PROBAND:
             }
         }
 
+NEXT_VIEW:
         if (not defined $context->{api_values_page_total_count} or ($context->{api_values_page_num} * $inquiry_data_api_values_page_size < $context->{api_values_page_total_count} and (scalar @{$context->{api_values_page}}) == 0)) {
             my $p = { page_size => $inquiry_data_api_values_page_size , page_num => $context->{api_values_page_num} + 1, total_count => undef, total_count_expected => not defined $context->{api_values_page_total_count} };
             my $sf = {}; #sorted by default
@@ -317,7 +323,7 @@ NEXT_PROBAND:
             my $first = $context->{api_values_page_num} * $inquiry_data_api_values_page_size;
             _info($context,"fetch inquiry values page: " . $first . '-' . ($first + $inquiry_data_api_values_page_size) . ' of ' . (defined $context->{api_values_page_total_count} ? $context->{api_values_page_total_count} : '?'),not $show_page_progress);
             eval {
-                $context->{api_values_page} = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::InquiryValues::get_inquiryvalues($context->{proband}->{id},$context->{inquiry_trial}->{id},$active,$active_signup,1,0,$timezone,$p, $sf, { _value => 1, _selectionValueMap => 1 })->{rows};
+                $context->{api_values_page} = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::InquiryValues::get_inquiryvalues($context->{proband}->{id},$context->{inquiry_trial}->{id},$active,$active_signup,1,0,$timezone,$p, $sf, { _value => 1, _selectionValueMap => 1 }, undef, undef, $context->{visit_id})->{rows};
             };
             if ($@) {
                 $context->{api_values_page} = [];
@@ -328,6 +334,11 @@ NEXT_PROBAND:
         my $value = shift @{$context->{api_values_page}};
         if (defined $value) {
             return $value;
+        } elsif ((scalar @{$context->{views}}) > 0) {
+            $context->{visit_id} = shift @{$context->{views}};
+            $context->{api_values_page_total_count} = undef;
+            $context->{api_values_page_num} = 0; #roll over
+            goto NEXT_VIEW;
         } else {
             $context->{proband} = undef;
             goto NEXT_PROBAND;
@@ -358,9 +369,11 @@ sub _inquiry_data_vertical_items_to_row {
     push(@row,join($selection_set_value_separator,map { local $_ = $_; $_->{name}; } @{$item->{inquiry}->{field}->{selectionSetValues}}));
     push(@row,join($selection_set_value_separator,map { local $_ = $_; $_->{value}; } @{$item->{inquiry}->{field}->{selectionSetValues}}));    
     push(@row,booltostring($item->{inquiry}->{optional}));
+    push(@row,$item->{visit} ? $item->{visit}->{token} : undef);
 
     push(@row,join(',',CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry::get_colnames(
         inquiry => $item->{inquiry},
+        visit => $item->{visit},
 
         col_per_selection_set_value => $col_per_selection_set_value,
         %colname_abbreviation,
@@ -507,6 +520,7 @@ sub _init_inquiry_data_horizontal_context {
 
     $context->{category_map} = get_category_map($context);
     $context->{columns} = get_horizontal_cols($context);
+    $context->{inquiry_views} = get_inquiry_views($context);
 
     $context->{error_count} = 0;
     $context->{warning_count} = 0;
@@ -548,6 +562,7 @@ sub _inquiry_data_horizontal_items_to_row {
             if ($col_per_selection_set_value && $item->{inquiry}->{field}->is_select_many()) {
                 foreach my $colname (CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry::get_colnames(
                         inquiry => $item->{inquiry},
+                        visit => $item->{visit},
                         selectionValues => $item->{selectionValues},
                         col_per_selection_set_value => 1,
                         %colname_abbreviation,)) {
@@ -555,6 +570,7 @@ sub _inquiry_data_horizontal_items_to_row {
                 }
                 foreach my $colname (CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry::get_colnames(
                         inquiry => $item->{inquiry},
+                        visit => $item->{visit},
                         col_per_selection_set_value => 1,
                         %colname_abbreviation,)) {
                     $value_map{$colname} = booltostring(0) if not exists $value_map{$colname};
@@ -562,6 +578,7 @@ sub _inquiry_data_horizontal_items_to_row {
             } else {
                 my ($colname) = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry::get_colnames(
                     inquiry => $item->{inquiry},
+                    visit => $item->{visit},
                     selectionValues => $item->{selectionValues},
                     col_per_selection_set_value => 0,
                     %colname_abbreviation,);
@@ -569,7 +586,7 @@ sub _inquiry_data_horizontal_items_to_row {
             }
         } else {
             my ($colname) = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry::get_colnames(
-                inquiry => $item->{inquiry}, %colname_abbreviation,);
+                inquiry => $item->{inquiry}, visit => $item->{visit}, %colname_abbreviation,);
             $value_map{$colname} = ($item->{inquiry}->{field}->is_file() ? _get_inquiryvalue_file_value($item,$context->{proband}->{id},$colname) : $item->{_value});
         }
     }
@@ -608,6 +625,9 @@ sub _get_inquiryvalues {
     my ($context) = @_;
     my @values;
 
+    # the values without visit, then those of each visit:
+    foreach my $visit_id (@{$context->{inquiry_views} // [ undef ]}) {
+
     my $api_values_page = [];
     my $api_values_page_num = 0;
     my $api_values_page_total_count;
@@ -620,7 +640,7 @@ sub _get_inquiryvalues {
             my $first = $api_values_page_num * $inquiry_data_api_values_page_size;
             _info($context,"fetch inquiry values page: " . $first . '-' . ($first + $inquiry_data_api_values_page_size) . ' of ' . (defined $api_values_page_total_count ? $api_values_page_total_count : '?'),not $show_page_progress);
             eval {
-                $api_values_page = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::InquiryValues::get_inquiryvalues($context->{proband}->{id},$context->{inquiry_trial}->{id},$active,$active_signup, 1, 0,$timezone,$p, $sf, { _value => 1, _selectionValueMap => 1 })->{rows};
+                $api_values_page = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::InquiryValues::get_inquiryvalues($context->{proband}->{id},$context->{inquiry_trial}->{id},$active,$active_signup, 1, 0,$timezone,$p, $sf, { _value => 1, _selectionValueMap => 1 }, undef, undef, $visit_id)->{rows};
             };
             if ($@) {
                $api_values_page = [];
@@ -633,13 +653,15 @@ sub _get_inquiryvalues {
         push(@values,$value);
     }
 
+    }
+
     return \@values;
 }
 
 sub _get_inquiryvalue_file_value {
     my ($item,$proband_id,$colname) = @_;
     ($colname) = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry::get_colnames(
-        inquiry => $item->{inquiry}, %colname_abbreviation,) unless defined $colname;
+        inquiry => $item->{inquiry}, visit => $item->{visit}, %colname_abbreviation,) unless defined $colname;
     return get_export_file_value($item,'inquiryvalue',$proband_id,$colname,
         \&CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::InquiryValue::download_file);
 }

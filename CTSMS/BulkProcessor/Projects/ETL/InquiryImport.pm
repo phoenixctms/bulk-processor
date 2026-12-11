@@ -360,7 +360,7 @@ sub _init_horizontal_record {
                     $message = "skipping file input field: $column->{inquiry}->{field}->{name}";
                     $file_inputfield_map{$column->{inquiry}->{field}->{id}} = $column->{inquiry}->{field};
                 } else {
-                    $message = "column '$column->{colname}' mapped to $column->{inquiry}->{uniqueName}";
+                    $message = "column '$column->{colname}' mapped to $column->{inquiry}->{uniqueName}" . ($column->{visit} ? " (visit $column->{visit}->{token})" : '');
                     push(@{$context->{columns}},$column);
                 }
                 _info($context,$message,1); # unless $initialized;
@@ -450,11 +450,14 @@ sub _clear_inquiries {
             my $category_map = $context->{clear_map}->{$proband_id};
 
             my $category = ($column->{inquiry}->{category} // '');
-            unless (exists $category_map->{$category}) {
+            # the values of a visit are cleared separately:
+            my $visit_id = ($column->{visit} ? $column->{visit}->{id} : undef);
+            my $category_key = $category . (defined $visit_id ? "\0" . $visit_id : '');
+            unless (exists $category_map->{$category_key}) {
                 my $values;
-                my $category_label = "inquiry category '" . $category . "'";
+                my $category_label = "inquiry category '" . $category . "'" . ($column->{visit} ? " (visit $column->{visit}->{token})" : '');
                 eval {
-                    $values = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::InquiryValue::clear($proband_id, $trial_id, $category);
+                    $values = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::InquiryValue::clear($proband_id, $trial_id, $category, undef, undef, $visit_id);
                 };
                 if ($@) {
                     _warn_or_error($context,"error deleting $category_label values: " . $@);
@@ -462,8 +465,8 @@ sub _clear_inquiries {
                 } else {
                     _info($context,"$category_label values deleted",1);
                 }
-                $category_map->{$category} = $values;
-                $removed_value_count += scalar @$values;
+                $category_map->{$category_key} = $values;
+                $removed_value_count += scalar @{$values // []};
             }
         }
         _info($context,"$removed_value_count inquiry values deleted");
@@ -644,14 +647,17 @@ sub _get_inquiryvalue_in {
 
         my $inquiry_id = $inquiry->{id};
 
+        my $visit_id = ($column->{visit} ? $column->{visit}->{id} : undef);
+
         my %in = (
             inquiryId => $inquiry_id,
             probandId => $proband_id,
+            visitId => $visit_id,
         );
         my $old_value = undef;
         unless ($clear_categories or $clear_all_categories) {
             eval {
-                $old_value = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::InquiryValues::get_item($proband_id, $inquiry_id)->{rows}->[0];
+                $old_value = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::InquiryValues::get_item($proband_id, $inquiry_id, undef, undef, undef, $visit_id)->{rows}->[0];
             };
             if ($@) {
                 my $error_code = get_ctsms_restapi_last_error();
@@ -765,10 +771,10 @@ sub _save_inquiry_values {
     };
     my $stats = get_values_stats($context,$out,sub {
             my $in_row = shift;
-            return ($in_row->{probandId} . '-' . $in_row->{inquiryId});
+            return ($in_row->{probandId} . '-' . $in_row->{inquiryId} . '-' . ($in_row->{visitId} // ''));
         },sub {
             my $out_row = shift;
-            return ($out_row->{proband}->{id} . '-' . $out_row->{inquiry}->{id});
+            return ($out_row->{proband}->{id} . '-' . $out_row->{inquiry}->{id} . '-' . ($out_row->{visit} ? $out_row->{visit}->{id} : ''));
         });
     $context->{in} = [];
     if ($@) {
