@@ -185,7 +185,7 @@ function _createInquiryField(context,value) {
     var selectMatrix = _isSelectMatrix(value.inquiry.field.fieldType.type);
     var row = $('<div class="ui-grid-row ctsms-field-row' + tied + '"/>').appendTo(grid);
     row.append($('<div class="' + (selectMatrix ? 'ui-grid-col-12 ctsms-field-label-full' : 'ui-grid-col-4 ctsms-field-label' + tied) + '"/>').append($('<label class="ctsms-align-top' + (value.inquiry.optional ? '' : ' ctsms-required') + '"/>').append(
-        document.createTextNode((value.inquiry.title != null && value.inquiry.title.length > 0) ? value.inquiry.title : value.inquiry.field.title))));
+        document.createTextNode((value.inquiry.title != null && value.inquiry.title.length > 0) ? value.inquiry.title : (value.inquiry.field.title != null ? value.inquiry.field.title : '')))));
     var inputContent = $('<div class="ui-grid-col-8 ctsms-field-input' + tied + '"/>');
     if (!selectMatrix) {
         row.append(inputContent);
