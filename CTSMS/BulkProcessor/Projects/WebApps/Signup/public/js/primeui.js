@@ -6111,7 +6111,7 @@
         _destroy: function() {
             this.element.removeClass('ui-inputtext ui-widget ui-state-default ui-state-disabled ui-state-hover ui-state-focus ui-corner-all');
             this._disableMouseEffects();
-            $.fgtimepicker._destroyTimepicker(this.element);
+            $.fgtimepicker._destroyTimepicker(this.element[0]);
         },
 
         _enableMouseEffects: function () {
@@ -6222,7 +6222,7 @@
         _destroy: function() {
             this.element.removeClass('ui-inputtext ui-widget ui-state-default ui-state-disabled ui-state-hover ui-state-focus ui-corner-all');
             this._disableMouseEffects();
-            $.datepicker._destroyDatepicker(this.element);
+            $.datepicker._destroyDatepicker(this.element[0]);
         },
 
         _enableMouseEffects: function () {
