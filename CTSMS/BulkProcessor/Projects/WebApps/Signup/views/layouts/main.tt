@@ -27,7 +27,7 @@
 <link rel="stylesheet" href="[% request.uri_base %]/css/jquery-ui.min.css" />
 <link rel="stylesheet" href="[% request.uri_base %]/css/primeui.min.css" />
 <link rel="stylesheet" href="[% request.uri_base %]/css/jquery.ui.timepicker.min.css" />
-<script type="text/javascript" src="[% request.uri_base %]/js/jquery-2.2.4.min.js"></script>
+<script type="text/javascript" src="[% request.uri_base %]/js/jquery-3.8.0.min.js"></script>
 <script type="text/javascript" src="[% request.uri_base %]/js/jquery-ui.min.js"></script>
 <!-- Dependencies of some widgets -->
 <script type="text/javascript" src="[% request.uri_base %]/js/plugins/plugins-all.min.js"></script>
