@@ -17,6 +17,29 @@
      }
  }(function ($) {
      
+    // jQuery UI 1.12 dropped .zIndex(); the modal dialog (focus trap) and the lightbox use it (as in jQuery UI 1.11.4).
+    if (!$.fn.zIndex) {
+        $.fn.zIndex = function(zIndex) {
+            if (zIndex !== undefined) {
+                return this.css('zIndex', zIndex);
+            }
+            if (this.length) {
+                var elem = $(this[0]), position, value;
+                while (elem.length && elem[0] !== document) {
+                    position = elem.css('position');
+                    if (position === 'absolute' || position === 'relative' || position === 'fixed') {
+                        value = parseInt(elem.css('zIndex'), 10);
+                        if (!isNaN(value) && value !== 0) {
+                            return value;
+                        }
+                    }
+                    elem = elem.parent();
+                }
+            }
+            return 0;
+        };
+    }
+
     var PUI = {
         
         zindex : 1000,
@@ -730,7 +753,7 @@
                 
                 if($this.options.multiple) {
                     var tokenMarkup = '<li class="ui-autocomplete-token ui-state-active ui-corner-all ui-helper-hidden">';
-                    tokenMarkup += '<span class="ui-autocomplete-token-icon fa fa-fw fa-close" />';
+                    tokenMarkup += '<span class="ui-autocomplete-token-icon fa fa-fw fa-close"></span>';
                     tokenMarkup += '<span class="ui-autocomplete-token-label">' + item.data('label') + '</span></li>';
 
                     $(tokenMarkup).data(item.data())
@@ -5832,7 +5855,7 @@
             var markup = '<div class="ui-growl-item-container ui-state-highlight ui-corner-all ui-helper-hidden" aria-live="polite">';
             markup += '<div class="ui-growl-item ui-shadow">';
             markup += '<div class="ui-growl-icon-close fa fa-close" style="display:none"></div>';
-            markup += '<span class="ui-growl-image fa fa-2x ' + this._getIcon(msg.severity) + ' ui-growl-image-' + msg.severity + '"/>';
+            markup += '<span class="ui-growl-image fa fa-2x ' + this._getIcon(msg.severity) + ' ui-growl-image-' + msg.severity + '"></span>';
             markup += '<div class="ui-growl-message">';
             markup += '<span class="ui-growl-title">' + msg.summary + '</span>';
             markup += '<p>' + (msg.detail||'') + '</p>';
@@ -6712,7 +6735,7 @@
             dom += '<a class="ui-state-default ui-lightbox-nav-right ui-corner-left ui-helper-hidden"><span class="fa fa-fw fa-caret-right"></span></a>';
             dom += '</div>';
             dom += '<div class="ui-lightbox-caption ui-widget-header"><span class="ui-lightbox-caption-text"></span>';
-            dom += '<a class="ui-lightbox-close ui-corner-all" href="#"><span class="fa fa-fw fa-close"></span></a><div style="clear:both" /></div>';
+            dom += '<a class="ui-lightbox-close ui-corner-all" href="#"><span class="fa fa-fw fa-close"></span></a><div style="clear:both"></div></div>';
             dom += '</div>';
 
             this.panel = $(dom).appendTo(document.body);

@@ -422,7 +422,7 @@ function createIframe(id,htmlString) {
     var body = $('<body />').appendTo(html);
 
 
-    iframe.load(function(e){
+    iframe.on('load',function(e){
         var body = $('#' + id).contents().find('body');
         body.html(htmlString);
         body.css({
