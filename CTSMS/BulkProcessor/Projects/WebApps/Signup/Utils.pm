@@ -857,10 +857,14 @@ sub apply_security_headers {
     }
 }
 
+# scheme, host and port of a uri; none for a loopback address (the REST API uri of config.cfg), which is of no use
+# to a browser
 sub _get_origin {
     my $uri = shift;
     return undef unless defined $uri and $uri =~ m!^(https?://[^/?#]+)!i;
-    return lc($1);
+    my $origin = lc($1);
+    return undef if $origin =~ m!^https?://(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])(?::\d+)?$!;
+    return $origin;
 }
 
 # The policy of a page.
