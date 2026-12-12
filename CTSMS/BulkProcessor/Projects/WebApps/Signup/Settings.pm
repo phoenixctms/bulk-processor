@@ -94,6 +94,7 @@ our @EXPORT_OK = qw(
 
     $google_site_verification
     $favicon
+    $content_security_policy
 
     $rest_api_jwt_reissue_on_ajax
     $input_field_integer_text
@@ -140,6 +141,14 @@ our $ctsms_base_uri = undef;
 
 our $google_site_verification = undef;
 our $favicon = undef;
+
+# Sources added to the directives of the content security policy of the pages (see Utils::_get_content_security_policy),
+# e.g. for a script of another host loaded by the views of the configuration:
+# content_security_policy:
+#   script-src: 'https://stats.example.org'
+#   connect-src: [ 'https://stats.example.org' ]
+# Views with inline scripts or inline event handlers need script-src: "'unsafe-inline'".
+our $content_security_policy = undef;
 
 # When set, every Dancer JSON AJAX response re-issues RestApi JWT (tools/login).
 # FieldCalculation handleInit (inquiry load_all_js_values) and full page render always re-issue regardless.
@@ -189,6 +198,7 @@ my @setting_refs = (
     \$ctsms_base_uri,
     \$google_site_verification,
     \$favicon,
+    \$content_security_policy,
     \$rest_api_jwt_reissue_on_ajax,
     \$input_field_integer_text,
     \$input_field_file_size_limit,
@@ -417,6 +427,7 @@ sub _update_settings {
 
         $google_site_verification = $data->{google_site_verification} if exists $data->{google_site_verification};
         $favicon = $data->{favicon} if exists $data->{favicon};
+        $content_security_policy = $data->{content_security_policy} if exists $data->{content_security_policy};
         $rest_api_jwt_reissue_on_ajax = stringtobool($data->{rest_api_jwt_reissue_on_ajax}) if exists $data->{rest_api_jwt_reissue_on_ajax};
         $input_field_integer_text = stringtobool($data->{input_field_integer_text}) if exists $data->{input_field_integer_text};
         $input_field_file_size_limit = $data->{input_field_file_size_limit} if exists $data->{input_field_file_size_limit};

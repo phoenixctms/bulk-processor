@@ -40,36 +40,8 @@
 <script type="text/javascript" src="[% request.uri_base %]/js/primeui.min.js"></script>
 <!-- <script type="text/javascript" src="[% request.uri_base %]/js/primeelements.js"></script> -->
 
-<script type="text/javascript">
-  function parseJson(json) {
-    return jQuery.parseJSON(json);
-  }
-  var context = parseJson([% js_context_json %]);
-
-  var ID_SEPARATOR_STRING = context.idSeparatorString;
-
-  var ENABLE_GEOLOCATION_SERVICES = context.enableGeolocationServices;
-  var FORCE_DEFAULT_GEOLOCATION = context.forceDefaultGeolocation;
-  var DEFAULT_GEOLOCATION_LATITUDE = parseFloat(context.defaultGeolocationLatitude);
-  var DEFAULT_GEOLOCATION_LONGITUDE = parseFloat(context.defaultGeolocationLongitude);
-
-  var REST_API_URL = context.restApiUrl;
-  var REST_API_JWT = context.restApiJwt;
-  var JWT_REFRESH_SKEW_SECS = (context.jwtRefreshSkewSecs != null) ? context.jwtRefreshSkewSecs : 55;
-  var SESSION_TIMER_PATTERN = context.sessionTimerPattern;
-
-  $(document).ready(function() {
-	$(window).keydown(function(event){
-      if(event.keyCode == 13) {
-        event.preventDefault();
-        return false;
-      }
-    });
-    initMainPrimeUI(context);
-    initPrimeUI(context);
-  });
-
-</script>
+<script type="application/json" id="js_context">[% js_context_json %]</script>
+<script type="text/javascript" src="[% request.uri_base %]/js/context.min.js"></script>
 
 [% INCLUDE layouts/js.tt %]
 

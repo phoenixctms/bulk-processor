@@ -38,6 +38,7 @@ use CTSMS::BulkProcessor::Projects::WebApps::Signup::Settings qw(
     $ctsms_base_uri
     $google_site_verification
     $favicon
+    $content_security_policy
     $rest_api_jwt_reissue_on_ajax
     $input_field_file_size_limit
 );
@@ -80,6 +81,7 @@ our @EXPORT_OK = qw(
     get_site_options
     get_site_option
     get_template
+    apply_security_headers
     apply_lwp_file_response
     create_jpeg_thumbnail
     get_navigation_options
@@ -759,7 +761,11 @@ sub get_template {
         $js_vars->{restApiJwt} = $rest_api_jwt if defined $rest_api_jwt;
     }
 
-    my $js_context_json = _quote_js(to_json_safe($js_vars));
+    # a JSON data block of the layout (read by context.js): no markup can end the block or start a comment in it
+    my $js_context_json = to_json_safe($js_vars);
+    $js_context_json =~ s/</\\u003c/g;
+    $js_context_json =~ s/>/\\u003e/g;
+    $js_context_json =~ s/&/\\u0026/g;
 
     my $script_names = delete $params{script_names};
     my $scripts;
@@ -781,19 +787,30 @@ sub get_template {
         $styles = [];
     }
 
+    # the script of Google is loaded by pages that use it only: the map of a site on the start page, and the
+    # geolocation services of the field calculation. The content security policy lists the hosts of Google for
+    # these pages only (see apply_security_headers).
+    my $google_maps = 0;
+    if ($google_maps_api_url) {
+        my $geolocation_services = $js_vars->{enableGeolocationServices};
+        $geolocation_services = $$geolocation_services if 'SCALAR' eq ref $geolocation_services;
+        $google_maps = 1 if $geolocation_services;
+        $google_maps = 1 if ($view_name eq 'start' and 'HASH' eq ref $ctsms_sites
+            and scalar grep { 'HASH' eq ref $_ and $_->{show_map}; } values %$ctsms_sites);
+    }
+    Dancer::var('google_maps',$google_maps);
+
     my $navigation_options = delete $params{navigation_options};
     $navigation_options //= $CTSMS::BulkProcessor::Projects::WebApps::Signup::Controller::Start::navigation_options;
     if ('CODE' eq ref $navigation_options) {
         $navigation_options = &$navigation_options();
     }
 
-    Dancer::header('X-Frame-Options','deny');
-
     return Dancer::template($view_name,{
         head =>
             join("\n", map { '<script type="text/javascript" src="'. Dancer::request->uri_base .'/js/'._get_minified($_,'.js').'"></script>'; } @$scripts) . "\n" .
             join("\n", map { '<link rel="stylesheet" href="'. Dancer::request->uri_base .'/css/'._get_minified($_,'.css').'" />'; } @$styles) . "\n" .
-            (($google_maps_api_url and $js_vars->{enableGeolocationServices}) ? '<script type="text/javascript" src="' . $google_maps_api_url . '"></script>' : ''),
+            ($google_maps ? '<script type="text/javascript" src="' . $google_maps_api_url . '"></script>' : ''),
         ts => time(),
         js_context_json => $js_context_json,
         lang_options => _get_lang_options(),
@@ -806,6 +823,99 @@ sub get_template {
 
         %params,
     });
+}
+
+# The response headers of everything this app answers (pages, json, files, redirects, error pages), set by the hooks
+# of app.pl. Files of public/ are served by the web server in an installation, which sets the same headers for them
+# (zz_ctsms_security.conf of the config repository).
+my %security_headers = (
+    'X-Content-Type-Options' => 'nosniff',
+    'X-Frame-Options' => 'DENY',
+    'Cross-Origin-Opener-Policy' => 'same-origin',
+    'Cross-Origin-Resource-Policy' => 'same-origin',
+    # geolocation is used by the field calculation (locationDistance.js)
+    'Permissions-Policy' => 'accelerometer=(), camera=(), geolocation=(self), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()',
+);
+
+# hosts of the Google Maps script and what it loads
+my @google_maps_sources = ('https://*.googleapis.com', 'https://*.gstatic.com', 'https://*.google.com', 'https://*.ggpht.com');
+
+sub apply_security_headers {
+    my $response = shift;
+    return unless ref $response;
+    foreach my $name (keys %security_headers) {
+        $response->header($name,$security_headers{$name});
+    }
+    my $content_type = $response->header('Content-Type') // '';
+    if ($content_type =~ m!^(?:text/html|application/xhtml\+xml)!i) {
+        $response->header('Content-Security-Policy',_get_content_security_policy());
+    } elsif ($content_type =~ m!^application/pdf!i) {
+        # the pdf viewer of the browser is left alone
+        $response->header('Content-Security-Policy',"frame-ancestors 'none'");
+    } else {
+        $response->header('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'");
+    }
+}
+
+sub _get_origin {
+    my $uri = shift;
+    return undef unless defined $uri and $uri =~ m!^(https?://[^/?#]+)!i;
+    return lc($1);
+}
+
+# The policy of a page.
+# - scripts: files of this app only, no inline script and no inline event handler. 'unsafe-eval' is needed by the field
+#   calculation (expressions of the input fields), the time picker and the sketch pad.
+# - styles: files of this app; 'unsafe-inline' is needed by the style attributes of the widget markup and of the site
+#   and trial descriptions.
+# - images and requests: this app and ctsms (input field images, REST API of the field calculation).
+# - content_security_policy (settings.yml) adds sources per directive.
+sub _get_content_security_policy {
+    my %policy = (
+        'default-src' => [ "'self'" ],
+        'script-src' => [ "'self'", "'unsafe-eval'" ],
+        'style-src' => [ "'self'", "'unsafe-inline'" ],
+        'img-src' => [ "'self'", 'data:', 'blob:' ],
+        'font-src' => [ "'self'", 'data:' ],
+        'connect-src' => [ "'self'" ],
+        'frame-src' => [ "'self'" ],
+        'object-src' => [ "'none'" ],
+        'base-uri' => [ "'self'" ],
+        'form-action' => [ "'self'" ],
+        'frame-ancestors' => [ "'none'" ],
+    );
+    my @order = qw(default-src script-src style-src img-src font-src connect-src frame-src object-src base-uri form-action frame-ancestors);
+    my $own_origin = _get_origin(eval { Dancer::request->uri_base; }) // '';
+    foreach my $ctsms_origin (grep { defined $_ and $_ ne $own_origin; } map { _get_origin(eval { $_->(); }); } (\&get_ctsms_baseuri, \&get_restapi_uri)) {
+        foreach my $directive ('img-src','connect-src') {
+            push(@{$policy{$directive}},$ctsms_origin) unless contains($ctsms_origin,$policy{$directive});
+        }
+    }
+    if (Dancer::var('google_maps')) {
+        my @sources = @google_maps_sources;
+        my $api_origin = _get_origin($google_maps_api_url);
+        unshift(@sources,$api_origin) if defined $api_origin;
+        foreach my $directive ('script-src','img-src','connect-src','font-src') {
+            push(@{$policy{$directive}},@sources);
+        }
+        push(@{$policy{'style-src'}},'https://fonts.googleapis.com');
+    }
+    if ('HASH' eq ref $content_security_policy) {
+        foreach my $directive (sort keys %$content_security_policy) {
+            my $sources = $content_security_policy->{$directive};
+            my @sources = grep { defined $_ and length($_) > 0; } ('ARRAY' eq ref $sources ? @$sources : split(/\s+/,$sources // ''));
+            next unless scalar @sources;
+            push(@order,$directive) unless exists $policy{$directive};
+            $policy{$directive} //= [];
+            # a directive of 'none' takes the first added source instead
+            @{$policy{$directive}} = grep { $_ ne "'none'"; } @{$policy{$directive}};
+            foreach my $source (@sources) {
+                $source =~ s/[;,\r\n]//g;
+                push(@{$policy{$directive}},$source) unless contains($source,$policy{$directive});
+            }
+        }
+    }
+    return join('; ',map { $_ . ' ' . join(' ',@{$policy{$_}}); } @order);
 }
 
 sub _get_minified {
@@ -918,13 +1028,6 @@ sub get_error {
     clear_error() if $clear;
     return $error;
 
-}
-
-sub _quote_js {
-   my $s = shift;
-   $s =~ s/\\/\\\\/g;
-   $s =~ s/'/\\'/g;
-   return qq{'$s'};
 }
 
 sub get_page_index {
