@@ -881,7 +881,7 @@
                 }
             }
             else {
-                this.panel.hide();
+                this.panel.stop(true, true).hide();
             }
         },
 
@@ -894,8 +894,10 @@
                 this.panel.show();
         },
 
-        hide: function() {        
-            this.panel.hide();
+        hide: function() {
+            // an effect that still shows the panel is finished first: since jQuery UI 1.12 it restores the
+            // style from its start (visible) when it ends, and the panel would come back
+            this.panel.stop(true, true).hide();
             this.panel.css('height', 'auto');
         },
         
@@ -5200,7 +5202,8 @@
         },
 
         _hide: function() {
-            this.panel.hide();
+            // see puiautocomplete.hide
+            this.panel.stop(true, true).hide();
         },
 
         _revert: function() {
@@ -14520,7 +14523,8 @@
         hide: function() {
             window.clearTimeout(this.timeout);
 
-            this.container.hide(this.options.hideEffect, {}, this.options.hideEffectSpeed, function() {
+            // see puiautocomplete.hide
+            this.container.stop(true, true).hide(this.options.hideEffect, {}, this.options.hideEffectSpeed, function() {
                 $(this).css('z-index', '');
             });
         }
