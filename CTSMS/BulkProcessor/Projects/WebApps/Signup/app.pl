@@ -142,6 +142,12 @@ sub init {
     Dancer::hook(before => sub {
         CTSMS::BulkProcessor::Projects::WebApps::Signup::Settings::refresh_ctsms_settings();
     });
+    # security headers of every response: routes, error pages, and files of public/ if this app serves them itself
+    foreach my $hook ('after','after_error_render','after_file_render') {
+        Dancer::hook($hook => sub {
+            CTSMS::BulkProcessor::Projects::WebApps::Signup::Utils::apply_security_headers(@_);
+        });
+    }
     Dancer::set('environment',$dancer_environment);
 
     Dancer::set('confdir', Cwd::abs_path(File::Basename::dirname(__FILE__)));
