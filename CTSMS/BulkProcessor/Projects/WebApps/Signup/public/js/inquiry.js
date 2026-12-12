@@ -170,7 +170,16 @@ function _createInquiryField(context,value) {
         topComment.append(document.createTextNode(value.inquiry.field.topComment));
         grid.append($('<div class="ui-grid-col-12 ctsms-inputfield-comment-row"/>').append(topComment));
     }
-    
+
+    // like ctsms, the image of a field type other than sketch is a display-only illustration (for a sketch it is the drawing canvas):
+    if (value.inquiry.field.hasImage && value.inquiry.field.fieldType.type != 'SKETCH') {
+        var illustration = $('<img class="ctsms-inputfield-illustration"/>').attr({
+            src: context.ctsmsBaseUri + 'inputfieldimage?inputfieldid=' + value.inquiry.field.id,
+            alt: ''
+        });
+        grid.append($('<div class="ui-grid-col-12 ctsms-inputfield-illustration-row"/>').append(illustration));
+    }
+
     var tied = isTiedFieldRow(value.inquiry.field.fieldType.type) ? '-tied' : '';
     // like ctsms, a select matrix spans the full width below its label
     var selectMatrix = _isSelectMatrix(value.inquiry.field.fieldType.type);
