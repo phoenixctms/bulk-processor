@@ -853,7 +853,7 @@ sub apply_security_headers {
         # the pdf viewer of the browser is left alone
         $response->header('Content-Security-Policy',"frame-ancestors 'none'");
     } else {
-        $response->header('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'");
+        $response->header('Content-Security-Policy',"default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     }
 }
 
