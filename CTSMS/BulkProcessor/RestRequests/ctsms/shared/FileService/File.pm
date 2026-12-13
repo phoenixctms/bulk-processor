@@ -28,6 +28,7 @@ our @EXPORT_OK = qw(
     get_item
     get_trialfiles
     download
+    download_public_trial_file
     upload
 
     $TRIAL_FILE_MODULE
@@ -41,6 +42,10 @@ my $get_item_path_query = sub {
 my $download_path_query = sub {
     my ($file_id) = @_;
     return 'file/' . $file_id;
+};
+my $download_public_trial_file_path_query = sub {
+    my ($trial_id,$logical_path) = @_;
+    return 'tools/trial/' . $trial_id . '/file' . get_query_string({ logical_path => $logical_path, });
 };
 my $upload_path_query = sub {
     return 'file/';
@@ -110,6 +115,15 @@ sub download {
     my ($file_id,$restapi,$headers) = @_;
     my $api = _get_api($restapi,$default_restapi);
     return $api->get_file(&$download_path_query($file_id),$headers);
+
+}
+
+sub download_public_trial_file {
+
+    # a public file of the trial by its logical path and file name, e.g. "/scripts/utils.js"
+    my ($trial_id,$logical_path,$restapi,$headers) = @_;
+    my $api = _get_api($restapi,$default_restapi);
+    return $api->get_file(&$download_public_trial_file_path_query($trial_id,$logical_path),$headers);
 
 }
 
