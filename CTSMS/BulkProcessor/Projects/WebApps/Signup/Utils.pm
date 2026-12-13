@@ -536,8 +536,10 @@ sub _get_lang_options {
     return \@result;
 }
 
+# the sites listed on the start page: all but the ones with hidden: 1, which work as the others (ePRO and beacon
+# links, a site selected before) but cannot be picked on the start page
 sub get_site_options {
-    my @result = map { get_site_option($_); } sort keys %$ctsms_sites;
+    my @result = map { get_site_option($_); } grep { not $ctsms_sites->{$_}->{hidden}; } sort keys %$ctsms_sites;
     return \@result;
 }
 
@@ -796,7 +798,7 @@ sub get_template {
         $geolocation_services = $$geolocation_services if 'SCALAR' eq ref $geolocation_services;
         $google_maps = 1 if $geolocation_services;
         $google_maps = 1 if ($view_name eq 'start' and 'HASH' eq ref $ctsms_sites
-            and scalar grep { 'HASH' eq ref $_ and $_->{show_map}; } values %$ctsms_sites);
+            and scalar grep { 'HASH' eq ref $_ and $_->{show_map} and not $_->{hidden}; } values %$ctsms_sites);
     }
     Dancer::var('google_maps',$google_maps);
 
