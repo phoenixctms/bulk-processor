@@ -48,7 +48,10 @@ Dancer::get('/file/trial/:trial_id',sub {
         );
     };
     if ($@ or not $file_response) {
+        # the field calculation shows this text as the reason
         Dancer::status(HTTP::Status::HTTP_NOT_FOUND);
+        Dancer::content_type('text/plain');
+        return 'public file ' . ($params->{logical_path} // '') . ' not found or not unique in the files of the trial';
     } else {
         return apply_lwp_file_response($file_response);
     }
