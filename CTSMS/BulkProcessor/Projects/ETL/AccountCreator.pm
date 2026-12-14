@@ -432,7 +432,7 @@ sub _resolve_row {
     eval {
         _resolve_values($context,$plan);
         _resolve_records($context,$plan) unless @$errors;
-        _resolve_changes($context,$plan) unless (@$errors or $mode eq 'reset');
+        _resolve_changes($context,$plan,$mode) unless (@$errors or $mode eq 'reset');
         _resolve_user($context,$plan,$mode) unless @$errors;
     };
     if (my $err = $@) {
@@ -676,7 +676,7 @@ sub _resolve_records {
 # team member (role, flag columns) and the addresses (the row's address replaces the one of the address type)
 sub _resolve_changes {
 
-    my ($context,$plan) = @_;
+    my ($context,$plan,$mode) = @_;
     my $r = $plan->{record};
 
     if (my $person = $plan->{person}) {
