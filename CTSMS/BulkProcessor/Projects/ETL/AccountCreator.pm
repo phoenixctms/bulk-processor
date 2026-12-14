@@ -1416,7 +1416,8 @@ sub _handbook_link {
             scriptwarn("hyperlinks of trial '$plan->{trial}->{name}' not available, no handbook link in the mails: $err",getlogger(__PACKAGE__));
         }
     }
-    my $site_id = $plan->{user_site}->{id};
+    # the site of the user itself (an existing user can be in another site than the row says):
+    my $site_id = ((ref $plan->{user} and ref $plan->{user}->{department}) ? $plan->{user}->{department} : $plan->{user_site})->{id};
     my @links = grep { my $link = $_; grep { $_->{id} == $site_id; } @{$link->{departments} // []}; } @{$context->{trial_links}->{$trial_id} // []};
     return undef unless @links;
     push(@{$plan->{warnings}},'several handbook links of the trial: ' . join(', ',map { $_->{url}; } @links) . ', the first is used') if scalar @links > 1;
