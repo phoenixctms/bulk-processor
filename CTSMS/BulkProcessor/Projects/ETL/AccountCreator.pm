@@ -608,30 +608,47 @@ sub _resolve_records {
     my $errors = $plan->{errors};
     my $site_id = $plan->{site}->{id};
 
-    # institution and department (optional): duplicates in the site only
-    my @institutions = (not length($r->{institution})) ? () : grep { not $_->{person} and $_->{department}->{id} == $site_id; }
+    # institution and department (optional): an organisation of that name in the site of the row; without one there, the
+    # one of another site is reused (so a name is not created once per site) and reported with its site.
+    my $pick = sub {
+        my ($label,$where,$candidates) = @_;
+        my @in_site = grep { $_->{department}->{id} == $site_id; } @$candidates;
+        my @found = (@in_site ? @in_site : @$candidates);
+        if (scalar @found > 1) {
+            push(@$errors,"several ${label}s like '$r->{$label}' $where" . (@in_site ? ' in the site' : ' in other sites') . ': ' . _candidates(\@found));
+            return undef;
+        }
+        return $found[0];
+    };
+    my @institutions = (not length($r->{institution})) ? () : grep { not $_->{person}; }
         @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_organisation_duplicates($r->{institution})};
-    if (scalar @institutions > 1) {
-        push(@$errors,"several institutions like '$r->{institution}' in the site: " . _candidates(\@institutions));
-    } elsif (scalar @institutions == 1) {
-        $plan->{institution} = $institutions[0];
-    } elsif (length($r->{institution})) {
+    $plan->{institution} = $pick->('institution','',\@institutions);
+    delete $plan->{institution} unless $plan->{institution};
+    if (length($r->{institution}) and not $plan->{institution} and not @institutions) {
         push(@$errors,'institution_category is not configured') unless length($institution_category);
     }
-    # (the duplicate check returns the records without their parent: load the candidates of the site)
+    # (the duplicate check returns the records without their parent: load the candidates)
     # a department anywhere below the institution (the institution can be the topmost organisation, e.g. in the export
     # of the team member tab); a new department goes directly below the institution. Without an institution: a top-level
-    # organisation of the site (one level only), a new department gets no parent.
-    my @departments = (not length($r->{department})) ? () : grep { length($r->{institution}) ? _is_below($context,$_,$plan->{institution}->{id}) : not $_->{parent}; }
-        map { CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_item($_->{id}); }
-        grep { not $_->{person} and $_->{department}->{id} == $site_id and ($plan->{institution} or not length($r->{institution})); }
+    # organisation (one level only), a new department gets no parent.
+    my @same_name = (not length($r->{department})) ? () : grep { not $_->{person}; }
         @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_organisation_duplicates($r->{department})};
-    if (scalar @departments > 1) {
-        push(@$errors,"several departments like '$r->{department}' " . (length($r->{institution}) ? 'in the institution' : 'without a parent in the site') . ': ' . _candidates(\@departments));
-    } elsif (scalar @departments == 1) {
-        $plan->{department} = $departments[0];
-    } elsif (length($r->{department})) {
+    my @departments = (@$errors or (length($r->{institution}) and not $plan->{institution})) ? ()
+        : grep { length($r->{institution}) ? _is_below($context,$_,$plan->{institution}->{id}) : not $_->{parent}; }
+        map { CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_item($_->{id}); } @same_name;
+    $plan->{department} = $pick->('department',(length($r->{institution}) ? 'in the institution' : 'without a parent'),\@departments) unless @$errors;
+    delete $plan->{department} unless $plan->{department};
+    if (length($r->{department}) and not $plan->{department} and not @departments) {
         push(@$errors,'department_category is not configured') unless length($department_category);
+        # a new department must not go unnoticed next to organisations of the same name elsewhere:
+        push(@{$plan->{warnings}},"department '$r->{department}' is new " . (length($r->{institution}) ? "below institution '$r->{institution}'" : 'without a parent')
+            . ', organisations of the same name: ' . _candidates(\@same_name)) if @same_name;
+    }
+    foreach my $label (qw(institution department)) {
+        my $organisation = $plan->{$label};
+        next unless ($organisation and $organisation->{department}->{id} != $site_id);
+        $plan->{$label . '_site'} = $organisation->{department}->{nameL10nKey};
+        push(@{$plan->{warnings}},"$label $organisation->{id} is in site '$organisation->{department}->{nameL10nKey}'") if $label eq 'department';
     }
 
     # person: duplicates by name only (name variants, e.g. Rene/René), in any site; the date of birth does not count
@@ -998,7 +1015,7 @@ sub _describe_plan {
     my $r = $plan->{record};
     my $describe = sub {
         my ($label,$item,$name) = @_;
-        return $item ? "$label $item->{id} reused" : "$label '$name' new";
+        return $item ? "$label $item->{id} reused" . (length($plan->{$label . '_site'}) ? " (site $plan->{$label . '_site'})" : '') : "$label '$name' new";
     };
     push(@{$plan->{actions}},
         (length($r->{institution}) ? $describe->('institution',$plan->{institution},$r->{institution}) : 'no institution'),
@@ -1027,6 +1044,8 @@ sub _apply_row {
 
     if ($mode eq 'create') {
         # institution, department, person:
+        # (an organisation of another site is named in the real run as in the check run)
+        push(@$actions,map { "$_ $plan->{$_}->{id} reused (site $plan->{$_ . '_site'})"; } grep { length($plan->{$_ . '_site'}); } qw(institution department));
         if (length($r->{institution}) and not $plan->{institution}) {
             $plan->{institution} = _add_staff($context,{
                 person => \0,
