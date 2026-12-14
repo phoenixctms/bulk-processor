@@ -135,12 +135,12 @@ my @COLUMNS = qw(
     province
     country
     sign
-    verify
     resolve
+    verify
 );
 my @ADDRESS_VALUE_COLUMNS = qw(street house_number entrance door_number zip_code city province);
 # team member flags with a column (yes/no; empty: the trial's presets for a new team member, unchanged for an existing one):
-my %TEAM_MEMBER_FLAG_COLUMNS = (sign => 'sign', verify => 'verify', resolve => 'resolve');
+my %TEAM_MEMBER_FLAG_COLUMNS = (sign => 'sign', resolve => 'resolve', verify => 'verify');
 my %YES = map { $_ => 1; } qw(yes y true 1 x ja j);
 my %NO = map { $_ => 1; } qw(no n false 0 nein);
 my @SEXES = qw(MALE FEMALE TRANSGENDER_MALE TRANSGENDER_FEMALE NOT_KNOWN NOT_APPLICABLE);
