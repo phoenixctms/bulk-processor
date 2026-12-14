@@ -615,7 +615,7 @@ sub _resolve_records {
         my @in_site = grep { $_->{department}->{id} == $site_id; } @$candidates;
         my @found = (@in_site ? @in_site : @$candidates);
         if (scalar @found > 1) {
-            push(@$errors,"several ${label}s like '$r->{$label}' $where" . (@in_site ? ' in the site' : ' in other sites') . ': ' . _candidates(\@found));
+            push(@$errors,"several ${label}s like '$r->{$label}'$where" . (@in_site ? ' in the site' : ' in other sites') . ': ' . _candidates(\@found));
             return undef;
         }
         return $found[0];
@@ -636,13 +636,13 @@ sub _resolve_records {
     my @departments = (@$errors or (length($r->{institution}) and not $plan->{institution})) ? ()
         : grep { length($r->{institution}) ? _is_below($context,$_,$plan->{institution}->{id}) : not $_->{parent}; }
         map { CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_item($_->{id}); } @same_name;
-    $plan->{department} = $pick->('department',(length($r->{institution}) ? 'in the institution' : 'without a parent'),\@departments) unless @$errors;
+    $plan->{department} = $pick->('department',(length($r->{institution}) ? ' in the institution' : ' without a parent'),\@departments) unless @$errors;
     delete $plan->{department} unless $plan->{department};
     if (length($r->{department}) and not $plan->{department} and not @departments) {
         push(@$errors,'department_category is not configured') unless length($department_category);
         # a new department must not go unnoticed next to organisations of the same name elsewhere:
         push(@{$plan->{warnings}},"department '$r->{department}' is new " . (length($r->{institution}) ? "below institution '$r->{institution}'" : 'without a parent')
-            . ', organisations of the same name: ' . _candidates(\@same_name)) if @same_name;
+            . ', organisations of the same name: ' . _candidates(\@same_name)) if (@same_name and not @$errors);
     }
     foreach my $label (qw(institution department)) {
         my $organisation = $plan->{$label};
