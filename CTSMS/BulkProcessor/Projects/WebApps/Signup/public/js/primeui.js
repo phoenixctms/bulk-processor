@@ -4394,6 +4394,13 @@
         },
 
         _initPosition: function() {
+            //a hidden element has no offset: jQuery 3 reports 0,0 for it (jQuery 2 reported the scroll position), and the
+            //fixed dialog of a scrolled page landed below the viewport. So it is laid out (invisible) while it is positioned.
+            var hidden = this.element.css('display') === 'none';
+            if(hidden) {
+                this.element.css({visibility:'hidden',display:'block'});
+            }
+
             //reset
             this.element.css({left:0,top:0});
 
@@ -4426,6 +4433,10 @@
                     left: x,
                     top: y
                 });
+            }
+
+            if(hidden) {
+                this.element.css({display:'none',visibility:''});
             }
 
             this.positionInitialized = true;
