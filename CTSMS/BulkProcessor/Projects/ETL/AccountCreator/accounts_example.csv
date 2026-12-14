@@ -1,8 +1,8 @@
 # account creator input - one row per account, ';' separated, fixed column order:
 # values in double quotes (empty values without), as the eCRF import CSV; .xlsx/.xls files work as well
-#site;prefixed_title;first_name;last_name;postpositioned_title;date_of_birth;sex;category;email;mobile;institution;department;trial;user_site;language;otp_type;password_validity;role;username;auth_method;auth_provider;parent_user;address_for;street;house_number;entrance;door_number;zip_code;city;province;country;sign;verify
+#site;prefixed_title;first_name;last_name;postpositioned_title;date_of_birth;sex;category;email;mobile;institution;department;trial;user_site;language;otp_type;password_validity;role;username;auth_method;auth_provider;parent_user;address_for;street;house_number;entrance;door_number;zip_code;city;province;country;sign;verify;resolve
 # email: several addresses separated by , (all become contact details and get the mails and the e-mail codes)
-# sign, verify: team member flags (yes/no); empty: the presets of the trial for a new team member, unchanged for an existing one
+# sign, verify, resolve: team member flags (yes/no; resolve: may close eCRF issues, e.g. for monitors); empty: the presets of the trial for a new team member, unchanged for an existing one
 # institution, department: optional; both empty: no parent organisation, one of them only: the person goes below it (one level)
 # password_validity: a period (YEAR, ...), a number of days, or NEVER (the password does not expire)
 # LDAP users: validity and logon limits from the password tab presets (no expiry check for LDAP), 2FA as for local users
@@ -10,10 +10,12 @@
 # auth_method: LOCAL, LDAP or OIDC; LDAP and OIDC need the auth_provider: the key (ctsms settings ldap_providers, oidc_providers) or the name of the LDAP server or OpenID provider
 # OIDC users (single sign-on): as local users; the username must be the one at the OpenID provider
 # trial: a name shared by several trials is refused (run the job of the trial instead)
-# a re-run updates existing records: person (filled title, sex, date of birth, category columns), team member (role, sign, verify), address
+# a re-run updates existing records: person (filled title, sex, date of birth, category columns), team member (role, sign, verify, resolve), address
 # fictitious people; replace site, category, role and trial with the keys and names of your installation
 # local user, password settings from the parent user, address on the department org, team member signs:
 "my_department";"Dr.";"Anna";"Beispiel";;"1985-03-12";"FEMALE";"physician";"anna.beispiel@example.org";;"Beispiel Universität";"Klinik für Innere Medizin";"TZ-TEST";;;;;"principal_investigator";;"LOCAL";;;"department";"Auenbruggerplatz";"2";;;"8036";"Graz";;"AUSTRIA";"yes"
+# monitor of the same site: verifies eCRFs and closes eCRF issues, no signing:
+"my_department";;"Maria";"Muster";;;"FEMALE";"physician";"maria.muster@example.org";;"Beispiel Universität";"Klinik für Innere Medizin";"TZ-TEST";;;;;"monitor";;;;;;;;;;;;;;"no";"yes";"yes"
 # LDAP user, same orgs (reused), Swedish user language, codes by e-mail, two e-mail addresses, no address:
 "my_department";;"René";"Muster";"MSc";;"MALE";"nurse";"rene.muster@example.org, r.muster@example.com";;"Beispiel Universität";"Klinik für Innere Medizin";"TZ-TEST";;"sv";"EMAIL";;"study_nurse";;"LDAP";"1"
 # user in another site, explicit parent user, codes by SMS, half a year, address on the person:
