@@ -91,10 +91,14 @@ function hideErrorMessage(error_message_id) {
 	}
 }
 
-function setErrorMessageText(error_message_id,output) {
+function setErrorMessageText(error_message_id,output,asText) {
 	var errorMessageSpanElement = _getElement(error_message_id);
 	if (errorMessageSpanElement != null) {
-		errorMessageSpanElement.html(output);
+		if (asText) {
+			errorMessageSpanElement.text(output);
+		} else {
+			errorMessageSpanElement.html(output);
+		}
 	}
 }
 
@@ -107,7 +111,7 @@ function setErrorMessageTexts(error_message_id,msgs) {
 	var errorMessageSpanElement;
 	var i;
 	if (msgsLength > 0) {
-		setErrorMessageText(error_message_id, msgs[0].output);
+		setErrorMessageText(error_message_id, msgs[0].output, msgs[0].error);
 		errorMessageDivElement = _getElement(error_message_id + '_div');
 		if (errorMessageDivElement != null) {
 			ulElement = errorMessageDivElement.find('ul').first();
@@ -119,7 +123,11 @@ function setErrorMessageTexts(error_message_id,msgs) {
 				for (i = 1; i < msgsLength; i++) {
 					liElement = liElement.clone();
 					errorMessageSpanElement = liElement.find('span').first();
-					errorMessageSpanElement.html(msgs[i].output);
+					if (msgs[i].error) {
+						errorMessageSpanElement.text(msgs[i].output);
+					} else {
+						errorMessageSpanElement.html(msgs[i].output);
+					}
 					errorMessageSpanElement.attr('id', spanId + '_' + i);
 					ulElement.append(liElement);
 				}
@@ -509,8 +517,10 @@ var FIELD_CALCULATION_OVERRIDE_CALCULATED_VALUES = true;
 			var msg = { ecrfFieldId: inputFieldVariable.value.ecrfFieldId, inquiryId: inputFieldVariable.value.inquiryId, tagId: inputFieldVariable.value.tagId, series: inputFieldVariable.value.series, index: inputFieldVariable.value.index, output: null };
 			if (inputFieldVariable.valueErrorMessage != null && inputFieldVariable.valueErrorMessage.length > 0) {
 				msg.output = inputFieldVariable.valueErrorMessage;
+				msg.error = true; // plain text, not HTML as an output
 			} else if (inputFieldVariable.outputErrorMessage != null && inputFieldVariable.outputErrorMessage.length > 0) {
 				msg.output = inputFieldVariable.outputErrorMessage;
+				msg.error = true;
 			} else if (inputFieldVariable.output != null && inputFieldVariable.output.length > 0) {
 				msg.output = inputFieldVariable.output;
 			}
