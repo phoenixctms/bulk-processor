@@ -610,6 +610,8 @@ sub _resolve_records {
 
     # institution and department (optional): an organisation of that name in the site of the row; without one there, the
     # one of another site is reused (so a name is not created once per site) and reported with its site.
+    # The duplicate check of the core also returns organisations named by a part of the words only (a hint for the UI,
+    # e.g. 'Innere Medizin' for 'Klinik für Innere Medizin'): only the ones of the whole name count here.
     my $pick = sub {
         my ($label,$where,$candidates) = @_;
         my @in_site = grep { $_->{department}->{id} == $site_id; } @$candidates;
@@ -620,7 +622,7 @@ sub _resolve_records {
         }
         return $found[0];
     };
-    my @institutions = (not length($r->{institution})) ? () : grep { not $_->{person}; }
+    my @institutions = (not length($r->{institution})) ? () : grep { not $_->{person} and _organisation_key($_->{organisationName} // $_->{name}) eq _organisation_key($r->{institution}); }
         @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_organisation_duplicates($r->{institution})};
     $plan->{institution} = $pick->('institution','',\@institutions);
     delete $plan->{institution} unless $plan->{institution};
@@ -631,7 +633,7 @@ sub _resolve_records {
     # a department anywhere below the institution (the institution can be the topmost organisation, e.g. in the export
     # of the team member tab); a new department goes directly below the institution. Without an institution: a top-level
     # organisation (one level only), a new department gets no parent.
-    my @same_name = (not length($r->{department})) ? () : grep { not $_->{person}; }
+    my @same_name = (not length($r->{department})) ? () : grep { not $_->{person} and _organisation_key($_->{organisationName} // $_->{name}) eq _organisation_key($r->{department}); }
         @{CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_organisation_duplicates($r->{department})};
     my @departments = (@$errors or (length($r->{institution}) and not $plan->{institution})) ? ()
         : grep { length($r->{institution}) ? _is_below($context,$_,$plan->{institution}->{id}) : not $_->{parent}; }
@@ -825,6 +827,16 @@ sub _is_below {
             [ CTSMS::BulkProcessor::RestRequests::ctsms::staff::StaffService::Staff::get_item($parent->{id})->{parent} ])->[0];
     }
     return 0;
+}
+
+# the normalized organisation name of the core (CommonUtil.normalizeName): no diacritics, case, hyphens, underscores and spaces
+sub _organisation_key {
+    my ($name) = @_;
+    $name = Unicode::Normalize::NFKD($name // '');
+    $name =~ s/\p{M}//g;
+    $name = lc($name);
+    $name =~ s/[_\-\s]+//g;
+    return $name;
 }
 
 sub _candidates {
