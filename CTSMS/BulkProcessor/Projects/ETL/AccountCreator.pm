@@ -28,6 +28,7 @@ use CTSMS::BulkProcessor::Projects::ETL::AccountCreator::Settings qw(
     $oidc_account_label
     $signature_email
     $sender_first_name
+    $handbook_link_pattern
     $default_role
     $institution_category
     $department_category
@@ -70,6 +71,7 @@ use CTSMS::BulkProcessor::LoadConfig qw(get_secret);
 use CTSMS::BulkProcessor::Mail qw(send_email);
 use CTSMS::BulkProcessor::Utils qw(trim timestampdigits);
 
+use CTSMS::BulkProcessor::RestRequests::ctsms::shared::HyperlinkService::Hyperlink qw();
 use CTSMS::BulkProcessor::RestRequests::ctsms::shared::JobService::Job qw(
     $PROCESSING_JOB_STATUS
 );
@@ -1357,6 +1359,14 @@ sub _build_mail {
     } else {
         $text =~ s/^[ \t]*\{two_factor_hint\}[ \t]*\n//m;
     }
+    # the same for the user handbook of the trial, if the mail text has a place for it:
+    my ($handbook_link,$handbook_hint) = (undef,'');
+    $handbook_link = _handbook_link($context,$plan) if $text =~ /\{handbook_hint\}/;
+    if (defined $handbook_link) {
+        $handbook_hint = _template($plan,$locale,'handbook') . "\n";
+    } else {
+        $text =~ s/^[ \t]*\{handbook_hint\}[ \t]*\n//m;
+    }
     my %values = (
         username => $plan->{user}->{name},
         password => $plan->{password},
@@ -1369,8 +1379,10 @@ sub _build_mail {
         email => join(', ',@{$plan->{emails}}),
         mobile => $r->{mobile},
         two_factor_hint => $two_factor_hint,
+        handbook_hint => $handbook_hint,
+        handbook_link => $handbook_link,
     );
-    foreach my $pass (1,2) { # the 2FA hint holds placeholders too
+    foreach my $pass (1,2) { # the hints hold placeholders too
         $text =~ s{\{(\w+)\}}{exists $values{$1} ? ($values{$1} // '') : '{' . $1 . '}'}ge;
     }
     my $subject = '';
@@ -1387,6 +1399,32 @@ sub _build_mail {
 
 }
 
+# the address of the trial's user handbook: a trial hyperlink as the user will see it in the trial (active, for the site
+# of the user), with an address of the handbook pattern
+sub _handbook_link {
+
+    my ($context,$plan) = @_;
+    return undef unless length($handbook_link_pattern);
+    my $trial_id = $plan->{trial}->{id};
+    unless (exists $context->{trial_links}->{$trial_id}) {
+        $context->{trial_links}->{$trial_id} = eval {
+            [ sort { $a->{id} <=> $b->{id}; } grep { _is_true($_->{active}) and ($_->{url} // '') =~ /$handbook_link_pattern/; }
+                @{_get_all(sub { return CTSMS::BulkProcessor::RestRequests::ctsms::shared::HyperlinkService::Hyperlink::get_trial_list($trial_id,shift); })} ];
+        };
+        if (my $err = $@) {
+            chomp($err);
+            scriptwarn("hyperlinks of trial '$plan->{trial}->{name}' not available, no handbook link in the mails: $err",getlogger(__PACKAGE__));
+        }
+    }
+    # the site of the user itself (an existing user can be in another site than the row says):
+    my $site_id = ((ref $plan->{user} and ref $plan->{user}->{department}) ? $plan->{user}->{department} : $plan->{user_site})->{id};
+    my @links = grep { my $link = $_; grep { $_->{id} == $site_id; } @{$link->{departments} // []}; } @{$context->{trial_links}->{$trial_id} // []};
+    return undef unless @links;
+    push(@{$plan->{warnings}},'several handbook links of the trial: ' . join(', ',map { $_->{url}; } @links) . ', the first is used') if scalar @links > 1;
+    return trim($links[0]->{url});
+
+}
+
 sub _template {
     my ($plan,$locale,$name) = @_;
     foreach my $l ($locale,$default_language,'en') {
@@ -1399,7 +1437,7 @@ sub _template {
         close(T);
         push(@{$plan->{warnings}},"no '$name' mail template for '$locale', '$l' used") if $l ne $locale;
         $text =~ s/\r\n/\n/g;
-        $text =~ s/\s+\z// if $name =~ /^2fa/;
+        $text =~ s/\s+\z// if $name =~ /^(2fa|handbook$)/;
         return $text;
     }
     die("mail template '$name' not found in $mail_templates_path\n");

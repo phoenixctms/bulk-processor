@@ -58,6 +58,7 @@ our @EXPORT_OK = qw(
     $oidc_account_label
     $signature_email
     $sender_first_name
+    $handbook_link_pattern
 
     $default_role
     $institution_category
@@ -93,7 +94,7 @@ our $ctsms_base_url = undef;
 
 # the input file of a CLI run, if not given by --file:
 our $account_import_filename = undef;
-# mail_templates/<locale>/{local,ldap,oidc,2fa_totp,2fa_email,2fa_sms,2fa_trusted_hosts}.txt, default: next to process.pl:
+# mail_templates/<locale>/{local,ldap,oidc,2fa_totp,2fa_email,2fa_sms,2fa_trusted_hosts,handbook}.txt, default: next to process.pl:
 our $mail_templates_path = undef;
 our $default_language = 'en';
 
@@ -109,6 +110,9 @@ our $oidc_account_label = 'OpenID Connect';
 our $signature_email = '';
 # default: the first name of the running user's person:
 our $sender_first_name = undef;
+# the user handbook of the trial in the mail text: the active trial hyperlink of the user's site with an address of this
+# pattern (the first one), empty: none
+our $handbook_link_pattern = '^https://www\.phoenixctms\.org/handbooks/';
 
 # team member role (name l10n key) if the role column is empty:
 our $default_role = undef;
@@ -169,6 +173,11 @@ sub update_settings {
         $oidc_account_label = $data->{oidc_account_label} if exists $data->{oidc_account_label};
         $signature_email = $data->{signature_email} if exists $data->{signature_email};
         $sender_first_name = $data->{sender_first_name} if exists $data->{sender_first_name};
+        $handbook_link_pattern = $data->{handbook_link_pattern} if exists $data->{handbook_link_pattern};
+        if (length($handbook_link_pattern) and not eval { qr/$handbook_link_pattern/; }) {
+            configurationerror($configfile,"handbook_link_pattern '$handbook_link_pattern' is no regular expression",getlogger(__PACKAGE__));
+            $result = 0;
+        }
 
         $default_role = $data->{default_role} if exists $data->{default_role};
         $institution_category = $data->{institution_category} if exists $data->{institution_category};
