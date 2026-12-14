@@ -664,7 +664,7 @@ sub _resolve_records {
             if $plan->{person}->{department}->{id} != $site_id;
         my $organisation = $plan->{department} // $plan->{institution};
         push(@{$plan->{warnings}},"person $plan->{person}->{id} is not in " . ($plan->{department} ? "department '$r->{department}'" : "institution '$r->{institution}'"))
-            if ($organisation and (not $plan->{person}->{parent} or $plan->{person}->{parent}->{id} != $organisation->{id}));
+            if ($organisation and not _is_below($context,$plan->{person},$organisation->{id})); # anywhere below, as the department
     }
 
 }
