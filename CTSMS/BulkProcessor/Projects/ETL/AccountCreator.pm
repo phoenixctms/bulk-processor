@@ -1427,8 +1427,11 @@ sub _handbook_link {
     }
     # the site of the user itself (an existing user can be in another site than the row says):
     my $site_id = ((ref $plan->{user} and ref $plan->{user}->{department}) ? $plan->{user}->{department} : $plan->{user_site})->{id};
-    # a link released for all sites ("allDepartments", also sites created later) or for the user's site:
-    my @links = grep { my $link = $_; _is_true($link->{allDepartments}) or grep { $_->{id} == $site_id; } @{$link->{departments} // []}; } @{$context->{trial_links}->{$trial_id} // []};
+    # a link released for the user's site, else one released for all sites ("allDepartments", also sites created
+    # later; its site list is then ignored):
+    my @trial_links = @{$context->{trial_links}->{$trial_id} // []};
+    my @links = grep { my $link = $_; not _is_true($link->{allDepartments}) and grep { $_->{id} == $site_id; } @{$link->{departments} // []}; } @trial_links;
+    @links = grep { _is_true($_->{allDepartments}); } @trial_links unless @links;
     return undef unless @links;
     push(@{$plan->{warnings}},'several handbook links of the trial: ' . join(', ',map { $_->{url}; } @links) . ', the first is used') if scalar @links > 1;
     return trim($links[0]->{url});
