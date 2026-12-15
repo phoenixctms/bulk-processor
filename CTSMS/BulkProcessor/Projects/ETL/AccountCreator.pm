@@ -728,10 +728,10 @@ sub _resolve_changes {
         }
         $earlier_row = $context->{taken_members}->{$member->{id}} if $member;
         if ($earlier_row) {
-            # the same person, trial and role in two rows: the later row's flags win; a check run compares them with the
-            # trial as it is, not as the earlier row leaves it
-            push(@{$plan->{warnings}},"same team member (role '$plan->{role}->{nameL10nKey}') as row $earlier_row"
-                . ($mode eq 'check' ? ', flag changes of that row are not taken into account' : ''));
+            # the same person, trial and role in two rows: refused, as core refuses a second team membership with the same
+            # role (else the later row would overwrite the flags of the earlier one, which a check run can not show)
+            push(@{$plan->{errors}},"same team member (role '$plan->{role}->{nameL10nKey}') as row $earlier_row, a person has one team membership per role");
+            return;
         }
         if ($member) {
             $plan->{member} = $member;
@@ -993,7 +993,7 @@ sub _resolve_password {
 }
 
 # the membership of a row for the later rows of the file: taken (no role change by a later row) with the row's role; a
-# check run also remembers a planned new membership of an existing person. Both keep the row number (for a warning).
+# check run also remembers a planned new membership of an existing person. Both keep the row number (for the error of a later row with the same membership).
 sub _commit_member {
     my ($context,$plan,$mode) = @_;
     return unless ($plan->{trial} and $plan->{role});
