@@ -57,6 +57,7 @@ my $get_trialfiles_path_query = sub {
 
 my $fieldnames = [
     "active",
+    "allDepartments",
     "publicFile",
     "comment",
     "contentType",

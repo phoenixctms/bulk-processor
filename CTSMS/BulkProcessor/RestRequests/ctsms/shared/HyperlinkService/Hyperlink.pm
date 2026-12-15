@@ -35,6 +35,7 @@ my $get_trial_path_query = sub {
 
 my $fieldnames = [
     "active",
+    "allDepartments",
     "category",
     "course",
     "departments",
