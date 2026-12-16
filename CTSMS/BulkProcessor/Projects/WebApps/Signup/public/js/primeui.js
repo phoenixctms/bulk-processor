@@ -820,6 +820,9 @@
 
         _handleData: function(data) {
             var $this = this;
+            // an effect that still shows the panel for an earlier result is finished first: since jQuery UI 1.12 it
+            // restores the style from its start when it ends, and the height and position set below would be lost
+            this.panel.stop(true, true);
             this.panel.html('');
             this.listContainer = $('<ul class="ui-autocomplete-items ui-autocomplete-list ui-widget-content ui-widget ui-corner-all ui-helper-reset"></ul>').appendTo(this.panel);
 
@@ -881,7 +884,7 @@
                 }
             }
             else {
-                this.panel.stop(true, true).hide();
+                this.panel.hide();
             }
         },
 
@@ -12528,19 +12531,23 @@
                     this.jqLabel.hide();
                 }
                 else {
+                    // not show(): since jQuery 3 it leaves an element hidden by the stylesheet as it is, while the
+                    // progress bar is not in the document yet (trial list)
+                    this.jqValue.css('display', 'block');
+
                     if(anim) {
-                        this.jqValue.show().animate({
+                        this.jqValue.animate({
                             'width': value + '%' 
                         }, this.options.effectSpeed, this.options.easing);
                     }
                     else {
-                        this.jqValue.show().css('width', value + '%');
+                        this.jqValue.css('width', value + '%');
                     }
 
                     if(this.options.labelTemplate && this.options.showLabel) {
                         var formattedLabel = this.options.labelTemplate.replace(/{value}/gi, value);
 
-                        this.jqLabel.html(formattedLabel).show();
+                        this.jqLabel.html(formattedLabel).css('display', 'block');
                     }
                     
                     if(value === 100) {

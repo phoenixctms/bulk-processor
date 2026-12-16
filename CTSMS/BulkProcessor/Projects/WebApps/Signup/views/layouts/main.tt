@@ -21,38 +21,39 @@
 [% END %]
 <title>[% l('page_title') %]</title>
 
-<link rel="stylesheet" type="text/css" href="[% request.uri_base %]/css/reset.min.css" />
+<link rel="stylesheet" type="text/css" href="[% static_uri('/css/reset.min.css') %]" />
 <!-- <link rel="stylesheet" href="[% request.uri_base %]/themes/aristo/theme.min.css" /> -->
-<link rel="stylesheet" type="text/css" href="[% request.uri_base %]/css/font-awesome.min.css" />
-<link rel="stylesheet" href="[% request.uri_base %]/css/jquery-ui.min.css" />
-<link rel="stylesheet" href="[% request.uri_base %]/css/primeui.min.css" />
-<link rel="stylesheet" href="[% request.uri_base %]/css/jquery.ui.timepicker.min.css" />
-<script type="text/javascript" src="[% request.uri_base %]/js/jquery-3.8.0.min.js"></script>
-<script type="text/javascript" src="[% request.uri_base %]/js/jquery-ui.min.js"></script>
+<link rel="stylesheet" type="text/css" href="[% static_uri('/css/font-awesome.min.css') %]" />
+<link rel="stylesheet" href="[% static_uri('/css/jquery-ui.min.css') %]" />
+<link rel="stylesheet" href="[% static_uri('/css/primeui.min.css') %]" />
+<link rel="stylesheet" href="[% static_uri('/css/jquery.ui.timepicker.min.css') %]" />
+<script type="text/javascript" src="[% static_uri('/js/jquery-3.8.0.min.js') %]"></script>
+<script type="text/javascript" src="[% static_uri('/js/jquery-ui.min.js') %]"></script>
+<script type="text/javascript" src="[% static_uri('/js/plugins/jquery.ui.datepicker-de.min.js') %]"></script>
 <!-- Dependencies of some widgets -->
-<script type="text/javascript" src="[% request.uri_base %]/js/plugins/plugins-all.min.js"></script>
+<script type="text/javascript" src="[% static_uri('/js/plugins/plugins-all.min.js') %]"></script>
 <!-- Mustache for templating support -->
-<script type="text/javascript" src="[% request.uri_base %]/js/plugins/mustache.min.js"></script>
+<script type="text/javascript" src="[% static_uri('/js/plugins/mustache.min.js') %]"></script>
 <!-- X-TAG for PrimeElements -->
-<script type="text/javascript" src="[% request.uri_base %]/js/plugins/jquery.ui.timepicker.min.js"></script>
+<script type="text/javascript" src="[% static_uri('/js/plugins/jquery.ui.timepicker.min.js') %]"></script>
 <!-- <script type="text/javascript" src="[% request.uri_base %]/js/x-tag-core.min.js"></script> -->
 <!-- <script type="text/javascript" src="[% request.uri_base %]/js/primeui.min.js"></script> -->
-<script type="text/javascript" src="[% request.uri_base %]/js/primeui.min.js"></script>
+<script type="text/javascript" src="[% static_uri('/js/primeui.min.js') %]"></script>
 <!-- <script type="text/javascript" src="[% request.uri_base %]/js/primeelements.js"></script> -->
 
 <script type="application/json" id="js_context">[% js_context_json %]</script>
-<script type="text/javascript" src="[% request.uri_base %]/js/context.min.js"></script>
+<script type="text/javascript" src="[% static_uri('/js/context.min.js') %]"></script>
 
 [% INCLUDE layouts/js.tt %]
 
-<link rel="stylesheet" href="[% request.uri_base %]/css/default.min.css" />
+<link rel="stylesheet" href="[% static_uri('/css/default.min.css') %]" />
 
 [% INCLUDE layouts/css.tt %]
 
 <!-- <script type="text/javascript" src="[% request.uri_base %]/js/date.min.js"></script> -->
-<script type="text/javascript" src="[% request.uri_base %]/js/countdown.min.js"></script>
-<script type="text/javascript" src="[% request.uri_base %]/js/sprintf.min.js"></script>
-<script type="text/javascript" src="[% request.uri_base %]/js/common.min.js"></script>
+<script type="text/javascript" src="[% static_uri('/js/countdown.min.js') %]"></script>
+<script type="text/javascript" src="[% static_uri('/js/sprintf.min.js') %]"></script>
+<script type="text/javascript" src="[% static_uri('/js/common.min.js') %]"></script>
 
 [% head %]
 
