@@ -225,11 +225,18 @@ my $default_language_code_default = $default_language_code;
 my $file_settings = undef; # the settings.yml data, unchanged
 my $file_settings_source = undef;
 my $ctsms_settings = undef; # the data of the saved signup settings
-my $ctsms_settings_version = undef;
+my $ctsms_settings_revision = ''; # the portal and version fetched last, see _get_settings_revision
 my $ctsms_settings_checked = undef;
-my $ctsms_settings_failure = undef; # the version and the message of the last failed application, logged once
+my $ctsms_settings_failure = undef; # the portal, version and message of the last failed application, logged once
 my $ctsms_settings_report_failure = undef; # why the last report could not be sent, logged once
-my $ctsms_settings_pending_report = undef; # source, version and message of that report, sent again at the next refresh
+my $ctsms_settings_pending_report = undef; # source, settings and message of that report, sent again at the next refresh
+
+# identifies fetched settings: the id of the portal and the version, as a portal deleted and created again starts at the
+# same version; '' if there are none
+sub _get_settings_revision {
+    my ($settings) = @_;
+    return defined $settings ? $settings->{id} . ':' . $settings->{version} : '';
+}
 
 # the site keys of settings.yml (the saved settings lay their sites over them by these keys)
 sub _get_file_site_names {
@@ -251,15 +258,15 @@ sub _get_site_hint {
 # older ctsms, or one just restarting) is logged once and sent again at the next refresh, as long as ctsms has that
 # version; it changes nothing else.
 sub _report_ctsms_settings {
-    my ($source,$version,$message) = @_;
-    return unless defined $version;
+    my ($source,$settings,$message) = @_;
+    return unless defined $settings;
     if (defined $message) {
         $message =~ s/^configuration file \Q$source\E:\s*//;
         $message =~ s/\s+$//;
     }
     eval {
         CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::SignupSettings::report_signup_settings($signup_instance_name, {
-            reportedVersion => $version,
+            reportedVersion => $settings->{version},
             reportMessage => $message,
             reportedSites => _get_file_site_names(),
             reporter => $local_fqdn,
@@ -269,7 +276,7 @@ sub _report_ctsms_settings {
         my $failure = $@;
         configurationwarn($source,'report cannot be sent: ' . $failure,getlogger(__PACKAGE__)) unless (defined $ctsms_settings_report_failure and $ctsms_settings_report_failure eq $failure);
         $ctsms_settings_report_failure = $failure;
-        $ctsms_settings_pending_report = [ $source, $version, $message ];
+        $ctsms_settings_pending_report = [ $source, $settings, $message ];
     } else {
         $ctsms_settings_report_failure = undef;
         $ctsms_settings_pending_report = undef;
@@ -357,9 +364,10 @@ sub refresh_ctsms_settings {
         return 0;
     }
     my $version = (defined $settings ? $settings->{version} : undef);
+    my $revision = _get_settings_revision($settings);
     _report_ctsms_settings(@$ctsms_settings_pending_report)
-        if (defined $ctsms_settings_pending_report and defined $version and $version == $ctsms_settings_pending_report->[1]);
-    return 0 if ((defined $version ? $version : -1) == (defined $ctsms_settings_version ? $ctsms_settings_version : -1));
+        if (defined $ctsms_settings_pending_report and $revision eq _get_settings_revision($ctsms_settings_pending_report->[1]));
+    return 0 if $revision eq $ctsms_settings_revision;
     eval {
         $data = (defined $settings ? parse_yaml_text($settings->{settings},$source) : undef);
         die("not a mapping of sites\n") if (defined $data and 'HASH' ne ref $data);
@@ -367,8 +375,8 @@ sub refresh_ctsms_settings {
     if ($@) {
         my $error = $@;
         configurationwarn($source,'version ' . $version . ' not applied: ' . $error,getlogger(__PACKAGE__));
-        $ctsms_settings_version = $version; # not tried again until they change
-        _report_ctsms_settings($source,$version,$error);
+        $ctsms_settings_revision = $revision; # not tried again until they change
+        _report_ctsms_settings($source,$settings,$error);
         return 0;
     }
     my $result = 0;
@@ -381,20 +389,20 @@ sub refresh_ctsms_settings {
         my $failure = (defined $version ? $version : '-') . ': ' . $error;
         # the version is tried again at the next refresh (e.g. ctsms was not reachable for the per-site lookups), the
         # same failure is logged (and reported) once:
-        unless (defined $ctsms_settings_failure and $ctsms_settings_failure eq $failure) {
+        unless (defined $ctsms_settings_failure and $ctsms_settings_failure eq $revision . ' ' . $failure) {
             configurationwarn($source,'version ' . $failure . ' not applied',getlogger(__PACKAGE__));
-            _report_ctsms_settings($source,$version,$error);
+            _report_ctsms_settings($source,$settings,$error);
         }
-        $ctsms_settings_failure = $failure;
+        $ctsms_settings_failure = $revision . ' ' . $failure;
         # back to the settings in use (as they were applied, no REST lookups again):
         _set_settings_state($in_use);
         return 0;
     }
     $ctsms_settings_failure = undef;
     $ctsms_settings = $data;
-    $ctsms_settings_version = $version;
+    $ctsms_settings_revision = $revision;
     configurationinfo($source . ' version ' . (defined $version ? $version : '-') . ' applied',getlogger(__PACKAGE__));
-    _report_ctsms_settings($source,$version,undef);
+    _report_ctsms_settings($source,$settings,undef);
     return 1;
 
 }
