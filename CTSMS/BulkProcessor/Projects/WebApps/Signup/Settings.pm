@@ -229,6 +229,7 @@ my $ctsms_settings_version = undef;
 my $ctsms_settings_checked = undef;
 my $ctsms_settings_failure = undef; # the version and the message of the last failed application, logged once
 my $ctsms_settings_report_failure = undef; # why the last report could not be sent, logged once
+my $ctsms_settings_pending_report = undef; # source, version and message of that report, sent again at the next refresh
 
 # the site keys of settings.yml (the saved settings lay their sites over them by these keys)
 sub _get_file_site_names {
@@ -247,7 +248,8 @@ sub _get_site_hint {
 
 # tells ctsms what became of the fetched version (shown on the signup settings tab): applied (no message) or why not,
 # with the site keys of settings.yml (suggested in the editor) and this host. A report that cannot be sent (e.g. an
-# older ctsms) is logged once and changes nothing else.
+# older ctsms, or one just restarting) is logged once and sent again at the next refresh, as long as ctsms has that
+# version; it changes nothing else.
 sub _report_ctsms_settings {
     my ($source,$version,$message) = @_;
     return unless defined $version;
@@ -267,8 +269,10 @@ sub _report_ctsms_settings {
         my $failure = $@;
         configurationwarn($source,'report cannot be sent: ' . $failure,getlogger(__PACKAGE__)) unless (defined $ctsms_settings_report_failure and $ctsms_settings_report_failure eq $failure);
         $ctsms_settings_report_failure = $failure;
+        $ctsms_settings_pending_report = [ $source, $version, $message ];
     } else {
         $ctsms_settings_report_failure = undef;
+        $ctsms_settings_pending_report = undef;
     }
 }
 
@@ -353,6 +357,8 @@ sub refresh_ctsms_settings {
         return 0;
     }
     my $version = (defined $settings ? $settings->{version} : undef);
+    _report_ctsms_settings(@$ctsms_settings_pending_report)
+        if (defined $ctsms_settings_pending_report and defined $version and $version == $ctsms_settings_pending_report->[1]);
     return 0 if ((defined $version ? $version : -1) == (defined $ctsms_settings_version ? $ctsms_settings_version : -1));
     eval {
         $data = (defined $settings ? parse_yaml_text($settings->{settings},$source) : undef);
