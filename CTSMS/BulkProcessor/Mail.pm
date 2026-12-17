@@ -164,6 +164,9 @@ sub send_mail_with_attachments {
     my $message = $mailmessage->{body};
     $message =~ s/^\./\.\./gm;
     $message =~ s/\r\n/\n/g;
+    # a body of UTF-8 bytes (as the account mails) stays as it is, any other perl string is encoded:
+    my $bytes = $message;
+    utf8::encode($message) if (utf8::is_utf8($message) or not utf8::decode($bytes));
 
     my $to = cleanrcpts($mailmessage->{to});
     my $cc = cleanrcpts($mailmessage->{cc});
@@ -198,10 +201,9 @@ sub send_mail_with_attachments {
       $mime_mail->add('Importance' => $priority);
     }
 
-    $mime_mail->attr('content-type.charset' => 'UTF8');
-
+    # the charset belongs to the text part: without it mail clients have to guess the encoding (umlauts)
     $mime_mail->attach(
-      Type     => 'TEXT',
+      Type     => 'text/plain; charset=UTF-8',
       Data     => $message
     );
 
