@@ -40,7 +40,7 @@ use CTSMS::BulkProcessor::ConnectorPool qw(
     get_ctsms_restapi
 );
 
-use CTSMS::BulkProcessor::Utils qw(format_number prompt get_year_month stringtobool);
+use CTSMS::BulkProcessor::Utils qw(format_number prompt get_year_month stringtobool utf8_encoded);
 use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::Department qw();
 use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::ProbandCategory qw();
 use CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::ContactDetailType qw();
@@ -627,7 +627,7 @@ sub get_ctsms_site_lang_restapi {
         (ref $site eq 'HASH' ? $site->{realm} : undef));
     # one client per credentials: the settings saved in ctsms (refresh_ctsms_settings) or the credentials secret can
     # change them while the app runs, and a client keeps the credentials it was set up with
-    return get_ctsms_restapi($site_name . '_' . $lang . '_' . md5_hex(join("\0", map { defined $_ ? '1' . $_ : '0'; } @args)),@args);
+    return get_ctsms_restapi($site_name . '_' . $lang . '_' . md5_hex(utf8_encoded(join("\0", map { defined $_ ? '1' . $_ : '0'; } @args))),@args);
 }
 
 sub _prepare_working_paths {

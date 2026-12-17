@@ -61,6 +61,7 @@ our @EXPORT_OK = qw(
     urldecode
     utf8bytes_to_string
     string_to_utf8bytes
+    utf8_encoded
     human_readable_byte_count
     timestamp
     datestamp
@@ -354,7 +355,8 @@ sub cat_file {
 
     my ($filepath,$fileerrorcode,$logger) = @_;
 
-    if (not open (CATFILE, '<' . $filepath)) {
+    # log files are written as UTF-8:
+    if (not open (CATFILE, '<:encoding(UTF-8)', $filepath)) {
       if (defined $fileerrorcode and ref $fileerrorcode eq 'CODE') {
         &$fileerrorcode('cat - cannot open file ' . $filepath . ': ' . $!,$logger);
       }
@@ -405,6 +407,16 @@ sub string_to_utf8bytes {
     if (defined $string) {
         return [ map { ord($_); } split(//, encode_utf8($string)) ];
     }
+}
+
+# the UTF-8 bytes of a string, for places that take bytes only (http headers, digests). A string that is UTF-8 bytes
+# already (e.g. from a simple config file) is returned as it is:
+sub utf8_encoded {
+    my $string = shift;
+    return undef unless defined $string;
+    my $bytes = $string;
+    utf8::encode($string) if (utf8::is_utf8($string) or not utf8::decode($bytes));
+    return $string;
 }
 
 sub human_readable_byte_count {

@@ -529,7 +529,7 @@ sub init_context {
                 #tieId => undef,
                 restrictionId => $context->{criterionrestriction_map}->{$CTSMS::BulkProcessor::RestRequests::ctsms::shared::SelectionSetService::CriterionRestriction::EQ},
                 propertyId => $user_criterionproperty_map->{'user.name'},
-                stringValue => $ctsmsrestapi_username,
+                stringValue => mark_utf8($ctsmsrestapi_username),
             }],
         });
     };

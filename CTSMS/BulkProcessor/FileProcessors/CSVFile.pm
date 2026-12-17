@@ -4,7 +4,7 @@ use strict;
 ## no critic
 
 use utf8;
-#use Encode qw();
+use Encode qw();
 
 use CTSMS::BulkProcessor::Logging qw(
     getlogger
@@ -129,7 +129,7 @@ sub extractlines {
             if ($state == $FIELD_START) {
                 $field .= $context->{instance}->{field_separator};
             } elsif ($state == $FIELD_STOP or $state == $FIELD_UNQUOTED or $state == $LINE) {
-                push(@fields,$context->{instance}->_encode($field));
+                push(@fields,$context->{instance}->_decode($field));
                 $field = undef;
                 $state = $LINE;
             }
@@ -138,7 +138,7 @@ sub extractlines {
             if ($state == $FIELD_START) {
                 $field .= $context->{instance}->{line_separator};
             } elsif ($state == $FIELD_STOP or $state == $FIELD_UNQUOTED) {
-                push(@fields,$context->{instance}->_encode($field));
+                push(@fields,$context->{instance}->_decode($field));
                 $field = undef;
                 push(@$lines,[@fields]);
                 @fields = ();
@@ -146,7 +146,7 @@ sub extractlines {
                 $last_line_pos = $pos + $line_separator_length;
                 $state = $LINE;
             } elsif ($state == $LINE) {
-                push(@fields,$context->{instance}->_encode($field)) if (scalar @fields) > 0;
+                push(@fields,$context->{instance}->_decode($field)) if (scalar @fields) > 0;
                 push(@$lines,[@fields]);
                 @fields = ();
                 $context->{instance}->{line_number} += 1;
@@ -158,7 +158,7 @@ sub extractlines {
                 $field .= $context->{instance}->{comment_char};
                 $pos += $comment_char_length;
             } elsif ($state == $FIELD_STOP) {
-                push(@fields,$context->{instance}->_encode($field));
+                push(@fields,$context->{instance}->_decode($field));
                 $field = undef;
                 push(@$lines,[@fields]);
                 @fields = ();
@@ -167,7 +167,7 @@ sub extractlines {
                 $last_line_pos = $pos;
                 $state = $LINE;
             } elsif ($state == $LINE) {
-                push(@fields,$context->{instance}->_encode($field)) if (scalar @fields) > 0;
+                push(@fields,$context->{instance}->_decode($field)) if (scalar @fields) > 0;
                 push(@$lines,[@fields]);
                 @fields = ();
                 $context->{instance}->{line_number} += 1;
@@ -211,10 +211,16 @@ sub extractfields {
     }
 }
 
-sub _encode {
+sub _decode {
     my $self = shift;
-    return shift;
-    #return Encode::encode($self->{encoding}, shift);
+    my $field = shift;
+    # the file is read as bytes. fields which are not valid in the encoding are windows-1252 (Excel):
+    return $field unless (defined $field and $field =~ /[^\x00-\x7f]/ and not utf8::is_utf8($field));
+    my $characters;
+    eval {
+        $characters = Encode::decode($self->{encoding},$field,Encode::FB_CROAK | Encode::LEAVE_SRC);
+    };
+    return $characters // Encode::decode('cp1252',$field);
 }
 
 1;
