@@ -963,12 +963,11 @@ sub get_ctsms_baseuri {
     }
 }
 
+# the REST API address for the browser (calculated fields using RestApi): below the address of ctsms for the browser
+# (ctsms_base_uri). ctsmsrestapi_uri is the address for this web app, e.g. http://127.0.0.1:8080/rest, which no other
+# host can reach.
 sub get_restapi_uri {
-    my $api = get_restapi();
-    my $path = $api->path // '';
-    my $uri = $api->baseuri;
-    $uri->path_query($path);
-    return $uri->as_string();
+    return get_ctsms_baseuri() . $ctsmsrestapi_path;
 }
 
 sub _get_rest_api_jwt_session_key {
