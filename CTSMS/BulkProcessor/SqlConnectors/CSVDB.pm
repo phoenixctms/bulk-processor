@@ -80,7 +80,8 @@ my $rowblock_transactional = 0;
 
 my $invalid_excel_spreadsheet_chars_pattern = '[' . quotemeta('[]:*?/\\') . ']';
 
-my $encoding = undef; #"utf8";
+# without it, rows of latin1 characters only were written as latin1, the others as UTF-8:
+my $encoding = 'UTF-8';
 
 sub sanitize_spreadsheet_name { #Invalid character []:*?/\ in worksheet name
     my $spreadsheet_name = shift;

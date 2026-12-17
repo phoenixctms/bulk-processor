@@ -42,7 +42,7 @@ use CTSMS::BulkProcessor::RestConnector qw(
 
 use CTSMS::BulkProcessor::Array qw(contains);
 
-use CTSMS::BulkProcessor::Utils qw(booltostring);
+use CTSMS::BulkProcessor::Utils qw(booltostring utf8_encoded);
 
 require Exporter;
 our @ISA = qw(Exporter CTSMS::BulkProcessor::RestConnector);
@@ -347,8 +347,8 @@ sub _setup_ua {
         $authorization = 'Bearer ' . $self->{jwt};
     } elsif ($self->{username}) {
         # send basic auth up front, so a request (and its body) is not sent twice to get the 401 challenge
-        $authorization = 'Basic ' . MIME::Base64::encode_base64($self->{username} . ':' . ($self->{password} // ''), '');
-        $ua->credentials($netloc, $self->{realm}, $self->{username}, $self->{password});
+        $authorization = 'Basic ' . MIME::Base64::encode_base64(utf8_encoded($self->{username}) . ':' . utf8_encoded($self->{password} // ''), '');
+        $ua->credentials($netloc, $self->{realm}, utf8_encoded($self->{username}), utf8_encoded($self->{password}));
     }
     my $locale = $self->locale();
     if (defined $authorization or defined $locale) {
@@ -619,8 +619,8 @@ sub post_file {
         Content_Type    => 'form-data',
         Content         => [
             json    => $json,
-            data    => ('SCALAR' eq ref $file ? [ undef, $filename, 'Content' => $$file, %file_part_headers, ] :
-                       [ $file, $filename, %file_part_headers, ] )
+            data    => ('SCALAR' eq ref $file ? [ undef, utf8_encoded($filename), 'Content' => $$file, %file_part_headers, ] :
+                       [ $file, utf8_encoded($filename), %file_part_headers, ] )
         ],
     );
     _add_headers($req,$headers);
@@ -662,8 +662,8 @@ sub put_file {
         Content_Type    => 'form-data',
         Content         => [
             json    => $json,
-            data    => ('SCALAR' eq ref $file ? [ undef, $filename, 'Content' => $$file, %file_part_headers, ] :
-                       [ $file, $filename, %file_part_headers, ] )
+            data    => ('SCALAR' eq ref $file ? [ undef, utf8_encoded($filename), 'Content' => $$file, %file_part_headers, ] :
+                       [ $file, utf8_encoded($filename), %file_part_headers, ] )
         ],
     );
     _add_headers($req,$headers);
@@ -698,8 +698,8 @@ sub put_files {
         my $filename = $part->{filename};
         $filename = File::Basename::basename($part->{file}) if ((not defined $filename or length($filename) == 0) and defined $part->{file} and 'SCALAR' ne ref $part->{file});
         restrequesterror($self,'missing file name for multipart part ' . $part->{name},undef,$data,getlogger(__PACKAGE__)) unless (defined $filename and length($filename) > 0);
-        push(@content, $part->{name} => ('SCALAR' eq ref $part->{file} ? [ undef, $filename, 'Content' => ${$part->{file}}, %file_part_headers, ] :
-                       [ $part->{file}, $filename, %file_part_headers, ] ));
+        push(@content, $part->{name} => ('SCALAR' eq ref $part->{file} ? [ undef, utf8_encoded($filename), 'Content' => ${$part->{file}}, %file_part_headers, ] :
+                       [ $part->{file}, utf8_encoded($filename), %file_part_headers, ] ));
     }
     my $req = HTTP::Request::Common::PUT($self->_get_request_uri($path_query),
         Content_Type    => 'form-data',
