@@ -26,9 +26,12 @@ use CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::CompleteInp
 
 Dancer::post('/autocomplete/street',sub {
     my $params = Dancer::params();
+    my $country_name = $params->{country_name} || $address_country;
+    # streets are only looked up for a country and city, so there is nothing to suggest until both are entered:
+    return json_response([]) unless length($country_name) and length($params->{city_name});
     return json_response(CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::CompleteStreetName::complete_street_name(
         $params->{street_name},
-        $params->{country_name} || $address_country,
+        $country_name,
         $params->{province} || $address_province,
         $params->{city_name},
         undef,
