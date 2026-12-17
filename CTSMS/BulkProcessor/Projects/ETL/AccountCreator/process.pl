@@ -12,6 +12,8 @@ use CTSMS::BulkProcessor::Globals qw(
     $ctsmsrestapi_username
     $ctsmsrestapi_jwt_validity_secs
     $emailenable
+    $working_path
+    create_path
 );
 use CTSMS::BulkProcessor::ConnectorPool qw(
     get_ctsms_restapi
@@ -21,6 +23,7 @@ use CTSMS::BulkProcessor::RestConnector qw(
 );
 use CTSMS::BulkProcessor::Projects::ETL::Job qw(
     $job_id
+    @job_file
     update_job
 );
 use CTSMS::BulkProcessor::Projects::ETL::AccountCreator::Settings qw(
@@ -96,6 +99,16 @@ push(@TASK_OPTS,$reset_password_task_opt);
 my $send_mail_task_opt = 'send_mail';
 push(@TASK_OPTS,$send_mail_task_opt);
 
+# the input file (personal data) and output file (passwords) of a job, deleted when it ends: ctsms keeps them encrypted
+my $job_input_file = undef;
+my $job_output_file = undef;
+END {
+    unlink(grep { defined $_; } $job_input_file,$job_output_file);
+}
+
+# the output file holds the passwords, the input file personal data: for the user of this process only
+umask 0077;
+
 if (init()) {
     exit(main() ? 0 : 1);
 } else {
@@ -132,15 +145,21 @@ sub init {
             $api->jwt($auth);
             $api->extend_jwt_validity($ctsmsrestapi_jwt_validity_secs);
         }
+        # the job first, so an error in the settings file (e.g. a missing secret) is reported there:
+        if (defined $job_id) {
+            my ($path_result,$job_input_path) = create_path($working_path . 'input',$input_path,1,\&fileerror,getlogger(getscriptpath()));
+            $result &= $path_result;
+            $result &= CTSMS::BulkProcessor::Projects::ETL::Job::update_settings({},$settingsfile,input_path => $job_input_path);
+            $job_input_file = $job_file[0] if scalar @job_file;
+        }
         $result &= load_config($settingsfile,\&CTSMS::BulkProcessor::Projects::ETL::AccountCreator::Settings::update_settings,$YAML_CONFIG_TYPE);
-        $result &= load_config($settingsfile,\&CTSMS::BulkProcessor::Projects::ETL::Job::update_settings,$YAML_CONFIG_TYPE,undef,
-            input_path => $input_path,
-        );
     };
     if (my $err = $@) {
         $result = 0;
         chomp($err);
         warn($err . "\n");
+    }
+    unless ($result) {
         eval {
             update_job($FAILED_JOB_STATUS);
         };
@@ -159,11 +178,16 @@ sub main {
     my $output = 0;
 
     update_job($PROCESSING_JOB_STATUS);
-    return 0 unless checkrunning(sprintf($lockfile,$account_trial_id // 'cli'),sub {
+    # one run at a time: institutions, persons and usernames are shared by all trials. The lock file is opened by jobs
+    # (tomcat) and runs on the command line (other users).
+    umask 0000;
+    my $locked = checkrunning($lockfile,sub {
         scriptwarn(@_);
         update_job($FAILED_JOB_STATUS);
         return 0;
     },getlogger(getscriptpath()));
+    umask 0077;
+    return 0 unless $locked;
     # all task names are checked first: an unknown one must not stop the run after accounts were changed
     my @unknown_tasks = grep { my $task = $_; not grep { lc($_) eq lc($task); } @TASK_OPTS; } @{$tasks // []};
     if (@unknown_tasks) {
@@ -223,6 +247,7 @@ sub main {
     if ($output) {
         eval {
             my ($outfile,$row_count,$mail_count) = write_output_file($upload and defined $job_id);
+            $job_output_file = $outfile if ($upload and defined $job_id);
             push(@messages,"- output file $outfile ($row_count rows, $mail_count mail texts)" . (($upload and defined $job_id) ? ', attached to the job' : ''));
         };
         if (my $err = $@) {
@@ -250,6 +275,11 @@ sub main {
     };
     if (my $err = $@) {
         scriptwarn('update_job failed: ' . $err,getlogger(getscriptpath()));
+        # ctsms did not get the passwords of the accounts just created: the output file is the only copy
+        if (defined $job_output_file) {
+            scriptwarn('the output file is kept: ' . $job_output_file,getlogger(getscriptpath()));
+            $job_output_file = undef;
+        }
     }
     releaselock();
 
