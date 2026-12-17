@@ -214,13 +214,13 @@ sub extractfields {
 sub _decode {
     my $self = shift;
     my $field = shift;
-    # the file is read as bytes. fields which are not valid in the encoding are left as they are (latin1):
+    # the file is read as bytes. fields which are not valid in the encoding are windows-1252 (Excel):
     return $field unless (defined $field and $field =~ /[^\x00-\x7f]/ and not utf8::is_utf8($field));
     my $characters;
     eval {
         $characters = Encode::decode($self->{encoding},$field,Encode::FB_CROAK | Encode::LEAVE_SRC);
     };
-    return $characters // $field;
+    return $characters // Encode::decode('cp1252',$field);
 }
 
 1;
