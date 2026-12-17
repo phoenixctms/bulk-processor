@@ -23,7 +23,6 @@ use CTSMS::BulkProcessor::Projects::ETL::AccountCreator::Settings qw(
     $default_language
     $auth_method
     $auth_provider
-    $ldap_local_password
     $ldap_account_label
     $oidc_account_label
     $signature_email
@@ -530,7 +529,6 @@ sub _resolve_values {
         if (length($plan->{auth_provider}) and $context->{auth_providers}->{$plan->{auth_method}});
     push(@$errors,"auth_method 'LOCAL' has no auth_provider") if ($plan->{auth_method} eq 'LOCAL' and length($plan->{auth_provider}));
     $plan->{ldap} = ($plan->{auth_method} eq 'LDAP');
-    push(@$errors,'ldap_local_password is not configured') if ($plan->{ldap} and not length($ldap_local_password));
     $plan->{username} = (length($r->{username}) ? $r->{username} : _derive_username($r->{first_name},$r->{last_name}));
     push(@$errors,"invalid username '$plan->{username}'") unless length($plan->{username});
     if (length($r->{mobile})) {
@@ -937,6 +935,7 @@ sub _resolve_password {
 
     my $new_password = CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::Password::get_new_password();
     my $in = _vo_in($new_password);
+    # a random one for each user, also for LDAP users: before their first logon it is all a REST API login needs
     $in->{password} = $new_password->{password};
     # an existing user (reset_password): its own current password first, as the password tab presets it
     my $ancestor = ($plan->{user} and not $plan->{incomplete}) ? $plan->{user} : $plan->{parent};
@@ -980,7 +979,6 @@ sub _resolve_password {
             $in->{otpType} = $r->{otp_type};
         }
     }
-    $in->{password} = $ldap_local_password if $plan->{ldap};
     # as the password tab before saving (PasswordBean.sanitizeInVals):
     $in->{prolongable} = \0 unless _is_true($in->{expires});
     $plan->{password_in} = $in;

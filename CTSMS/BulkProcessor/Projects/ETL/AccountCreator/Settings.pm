@@ -53,7 +53,6 @@ our @EXPORT_OK = qw(
 
     $auth_method
     $auth_provider
-    $ldap_local_password
     $ldap_account_label
     $oidc_account_label
     $signature_email
@@ -101,8 +100,6 @@ our $default_language = 'en';
 # the users' authentication method if the auth_method column is empty (LOCAL, LDAP, OIDC), and its provider:
 our $auth_method = 'LOCAL';
 our $auth_provider = undef;
-# the local password of LDAP users (asked at their first logon):
-our $ldap_local_password = undef;
 # the name of the LDAP credentials in the mail text (e.g. "MedUni"), or one per provider, e.g. { 1: MedUni, 2: Students }:
 our $ldap_account_label = 'LDAP';
 # the name of the OpenID provider in the mail text, as the ctsms setting oidc_<provider>_name, or one per provider:
@@ -168,7 +165,6 @@ sub update_settings {
 
         $auth_method = $data->{auth_method} if exists $data->{auth_method};
         $auth_provider = $data->{auth_provider} if exists $data->{auth_provider};
-        $ldap_local_password = $data->{ldap_local_password} if exists $data->{ldap_local_password};
         $ldap_account_label = $data->{ldap_account_label} if exists $data->{ldap_account_label};
         $oidc_account_label = $data->{oidc_account_label} if exists $data->{oidc_account_label};
         $signature_email = $data->{signature_email} if exists $data->{signature_email};
