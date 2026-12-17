@@ -941,33 +941,39 @@ sub _get_minified {
     return $res . $ext;
 }
 
-sub get_ctsms_baseuri {
-    if (defined $ctsms_base_uri and length($ctsms_base_uri) > 0) {
-        my $path = $ctsms_base_uri;
-        $path .= '/' if $path !~ m!/$!;
-        return $path;
+# the address of ctsms for the browser in the settings (ctsms_base_uri, global or of the site)
+sub _get_configured_ctsms_baseuri {
+    my $uri = $ctsms_base_uri;
+    unless (defined $uri and length($uri) > 0) {
+        my $site = $ctsms_sites->{get_site_name()};
+        $uri = (defined $site ? $site->{ctsms_base_uri} : undef);
     }
-    my $site = $ctsms_sites->{get_site_name()};
-    if (defined $site and exists $site->{ctsms_base_uri} and defined $site->{ctsms_base_uri} and length($site->{ctsms_base_uri}) > 0) {
-        my $path = $site->{ctsms_base_uri};
-        $path .= '/' if $path !~ m!/$!;
-        return $path;
-    } else {
-        my $api = get_restapi();
-        my $path = $api->path // '';
-        $path =~ s!/*$ctsmsrestapi_path/*$!!;
-        $path .= '/' if $path !~ m!/$!;
-        my $uri = $api->baseuri;
-        $uri->path_query($path);
-        return $uri->as_string();
-    }
+    return undef unless (defined $uri and length($uri) > 0);
+    $uri .= '/' if $uri !~ m!/$!;
+    return $uri;
 }
 
-# the REST API address for the browser (calculated fields using RestApi): below the address of ctsms for the browser
-# (ctsms_base_uri). ctsmsrestapi_uri is the address for this web app, e.g. http://127.0.0.1:8080/rest, which no other
-# host can reach.
+sub get_ctsms_baseuri {
+    my $uri = _get_configured_ctsms_baseuri();
+    return $uri if defined $uri;
+    my $api = get_restapi();
+    my $path = $api->path // '';
+    $path =~ s!/*$ctsmsrestapi_path/*$!!;
+    $path .= '/' if $path !~ m!/$!;
+    $uri = $api->baseuri;
+    $uri->path_query($path);
+    return $uri->as_string();
+}
+
+# the REST API address for the browser (calculated fields using RestApi): below ctsms_base_uri. ctsmsrestapi_uri is the
+# address for this web app, e.g. http://127.0.0.1:8080/rest, which no other host can reach; only used without ctsms_base_uri.
 sub get_restapi_uri {
-    return get_ctsms_baseuri() . $ctsmsrestapi_path;
+    my $uri = _get_configured_ctsms_baseuri();
+    return $uri . $ctsmsrestapi_path if defined $uri;
+    my $api = get_restapi();
+    $uri = $api->baseuri;
+    $uri->path_query($api->path // '');
+    return $uri->as_string();
 }
 
 sub _get_rest_api_jwt_session_key {
