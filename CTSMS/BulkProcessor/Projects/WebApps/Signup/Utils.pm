@@ -810,10 +810,11 @@ sub get_template {
 
     return Dancer::template($view_name,{
         head =>
-            join("\n", map { '<script type="text/javascript" src="'. Dancer::request->uri_base .'/js/'._get_minified($_,'.js').'"></script>'; } @$scripts) . "\n" .
-            join("\n", map { '<link rel="stylesheet" href="'. Dancer::request->uri_base .'/css/'._get_minified($_,'.css').'" />'; } @$styles) . "\n" .
+            join("\n", map { '<script type="text/javascript" src="'. _get_static_uri('/js/'._get_minified($_,'.js')).'"></script>'; } @$scripts) . "\n" .
+            join("\n", map { '<link rel="stylesheet" href="'. _get_static_uri('/css/'._get_minified($_,'.css')).'" />'; } @$styles) . "\n" .
             ($google_maps ? '<script type="text/javascript" src="' . $google_maps_api_url . '"></script>' : ''),
         ts => time(),
+        static_uri => \&_get_static_uri,
         js_context_json => $js_context_json,
         lang_options => _get_lang_options(),
         selected_lang => get_lang(),
@@ -922,6 +923,14 @@ sub _get_content_security_policy {
         }
     }
     return join('; ',map { $_ . ' ' . join(' ',@{$policy{$_}}); } @order);
+}
+
+# The address of a file of public/, with its time of change: after an upgrade a browser loads the new file, instead of
+# combining an old script from its cache with the new version of a library.
+sub _get_static_uri {
+    my $path = shift;
+    my $modified = (stat(Dancer::setting('public') . $path))[9];
+    return Dancer::request->uri_base . $path . (defined $modified ? '?v=' . $modified : '');
 }
 
 sub _get_minified {
