@@ -204,6 +204,7 @@ sub send_mail_with_attachments {
     # the charset belongs to the text part: without it mail clients have to guess the encoding (umlauts)
     $mime_mail->attach(
       Type     => 'text/plain; charset=UTF-8',
+      Encoding => 'quoted-printable',
       Data     => $message
     );
 
