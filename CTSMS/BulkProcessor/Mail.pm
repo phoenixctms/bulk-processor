@@ -170,7 +170,6 @@ sub send_mail_with_attachments {
 
     my $to = cleanrcpts($mailmessage->{to});
     my $cc = cleanrcpts($mailmessage->{cc});
-    my $bcc = cleanrcpts($mailmessage->{bcc});
     my $returnpath = preparemailaddress($mailmessage->{return_path});
     my $priority = $msmailpriority{$mailmessage->{priority}};
 
@@ -191,9 +190,8 @@ sub send_mail_with_attachments {
     if (defined $cc and $cc ne '') {
       $mime_mail->add('Cc' => $cc);
     }
-    if (defined $bcc and $bcc ne '') {
-      $mime_mail->add('Bcc' => $bcc);
-    }
+    # no Bcc header: the message text goes to every recipient as it is (send_smtp), the BCC addresses are only in the
+    # SMTP envelope (below)
     if (defined $returnpath and $returnpath ne '') {
       $mime_mail->add('Return-Path' => '<' . $returnpath . '>');
     }

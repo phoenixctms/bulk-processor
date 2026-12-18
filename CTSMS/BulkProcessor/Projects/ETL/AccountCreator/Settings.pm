@@ -67,6 +67,7 @@ our @EXPORT_OK = qw(
     $address_type
     $email_notify
     $cc_job_user
+    @bcc
     $default_country
     @default_permission_profiles
 
@@ -124,6 +125,8 @@ our $address_type = 'business';
 our $email_notify = 1;
 # the account mails go to the e-mail addresses of the running user (the job's user) as CC, passwords included:
 our $cc_job_user = 1;
+# the account mails also go to these e-mail addresses as BCC, passwords included (not visible to the other recipients):
+our @bcc = ();
 our $default_country = 'AUSTRIA';
 # permission profiles of a user without a parent user:
 our @default_permission_profiles = ();
@@ -183,6 +186,16 @@ sub update_settings {
         $address_type = $data->{address_type} if exists $data->{address_type};
         $email_notify = $data->{email_notify} if exists $data->{email_notify};
         $cc_job_user = $data->{cc_job_user} if exists $data->{cc_job_user};
+        if (exists $data->{bcc}) {
+            if ('ARRAY' eq ref $data->{bcc}) {
+                @bcc = grep { length($_); } @{$data->{bcc}};
+            } elsif (not ref $data->{bcc}) {
+                @bcc = grep { length($_); } split(/[\s,;]+/,$data->{bcc} // '');
+            } else {
+                configurationerror($configfile,'bcc must be a list or an e-mail address',getlogger(__PACKAGE__));
+                $result = 0;
+            }
+        }
         $default_country = $data->{default_country} if exists $data->{default_country};
         if (exists $data->{default_permission_profiles}) {
             if ('ARRAY' eq ref $data->{default_permission_profiles}) {

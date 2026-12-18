@@ -36,6 +36,7 @@ use CTSMS::BulkProcessor::Projects::ETL::AccountCreator::Settings qw(
     $address_type
     $email_notify
     $cc_job_user
+    @bcc
     $default_country
     @default_permission_profiles
     $department_password_secret
@@ -1396,10 +1397,14 @@ sub _build_mail {
     if ($text =~ s/^Subject:[ \t]*([^\r\n]*)\r?\n//) {
         $subject = $1;
     }
+    # an address gets the mail once: To before CC before BCC
+    my %seen = map { lc($_) => 1; } @{$plan->{emails}};
+    my @cc = grep { my $cc = lc($_); not $seen{$cc}++; } @{$context->{cc}};
     return {
         rownum => $plan->{rownum},
         to => join(', ',@{$plan->{emails}}),
-        cc => join(', ',grep { my $cc = lc($_); not grep { lc($_) eq $cc; } @{$plan->{emails}}; } @{$context->{cc}}),
+        cc => join(', ',@cc),
+        bcc => join(', ',grep { my $bcc = lc($_); not $seen{$bcc}++; } @bcc),
         subject => $subject,
         text => $text,
     };
@@ -1486,7 +1491,7 @@ sub write_output_file {
     my $wrap = $workbook->add_format(text_wrap => 1, valign => 'top');
     my @report_columns = qw(row name result errors warnings actions trial institution_id department_id staff_id user parent_user);
     _write_sheet($workbook->add_worksheet('report'),\@report_columns,\@report,$bold,$wrap);
-    _write_sheet($workbook->add_worksheet('mails'),[qw(rownum to cc subject text sent)],\@mails,$bold,$wrap);
+    _write_sheet($workbook->add_worksheet('mails'),[qw(rownum to cc bcc subject text sent)],\@mails,$bold,$wrap);
     $workbook->close();
     @job_file = ($file,$filename,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') if $attach_to_job;
     return ($file,scalar @report,scalar @mails);
@@ -1516,6 +1521,7 @@ sub send_mails {
         my $result = send_email({
             to => $mail->{to},
             (length($mail->{cc}) ? (cc => $mail->{cc}) : ()),
+            (length($mail->{bcc}) ? (bcc => $mail->{bcc}) : ()),
             subject => Encode::encode('MIME-Header',$mail->{subject}),
             body => Encode::encode('UTF-8',$mail->{text}),
         },undef,undef,sub { scriptwarn(join(' ',grep { defined $_; } @_[0..1]),getlogger(__PACKAGE__)); });
