@@ -94,6 +94,7 @@ use CTSMS::BulkProcessor::Projects::ETL::EcrfExport qw(
     publish_ecrf_data_xls
     publish_ecrf_data_pdf
     publish_ecrf_data_pdfs
+    publish_probandlistentrytag_pdfs
     publish_ecrf_data_files
 
     publish_audit_trail_xls
@@ -133,6 +134,9 @@ push(@TASK_OPTS,$publish_ecrf_data_pdf_task_opt);
 
 my $publish_ecrf_data_pdfs_task_opt = 'publish_ecrf_data_pdfs';
 push(@TASK_OPTS,$publish_ecrf_data_pdfs_task_opt);
+
+my $publish_probandlistentrytag_pdfs_task_opt = 'publish_probandlistentrytag_pdfs';
+push(@TASK_OPTS,$publish_probandlistentrytag_pdfs_task_opt);
 
 my $publish_ecrf_data_files_task_opt = 'publish_ecrf_data_files';
 push(@TASK_OPTS,$publish_ecrf_data_files_task_opt);
@@ -288,6 +292,9 @@ sub main {
                 $completion = $result;
             } elsif (lc($publish_ecrf_data_pdfs_task_opt) eq lc($task)) {
                 $result &= publish_ecrf_data_pdfs_task(\@messages,\@attachmentfiles) if taskinfo($publish_ecrf_data_pdfs_task_opt,\$result,1);
+                $completion = $result;
+            } elsif (lc($publish_probandlistentrytag_pdfs_task_opt) eq lc($task)) {
+                $result &= publish_probandlistentrytag_pdfs_task(\@messages,\@attachmentfiles) if taskinfo($publish_probandlistentrytag_pdfs_task_opt,\$result,1);
                 $completion = $result;
             } elsif (lc($publish_ecrf_data_files_task_opt) eq lc($task)) {
                 $result &= publish_ecrf_data_files_task(\@messages,\@attachmentfiles) if taskinfo($publish_ecrf_data_files_task_opt,\$result,1);
@@ -548,6 +555,30 @@ sub publish_ecrf_data_pdfs_task {
             push(@$messages,"- file '$out->{title}' (file ID $out->{id}) added to the '$out->{trial}->{name}' trial");
         }
         push(@$messages,'- publish_ecrf_data_pdfs finished (specify --upload to store the files)') unless ('ARRAY' eq ref $uploads and (scalar @$uploads > 0));
+        return 1;
+    }
+}
+
+sub publish_probandlistentrytag_pdfs_task {
+    my ($messages,$attachmentfiles) = @_;
+    my ($result, $warning_count, $uploads) = (0,0,undef);
+    eval {
+        ($result, $warning_count, $uploads) = publish_probandlistentrytag_pdfs($upload_files);
+    };
+    my $err = $@;
+    if ($err) {
+        push(@$messages,'publish_probandlistentrytag_pdfs error: ' . $err);
+        return 0;
+    } else {
+        foreach my $upload (@$uploads) {
+            my ($out,$filename) = @$upload;
+            push(@$messages,"- file '$out->{title}' (file ID $out->{id}) added to the '$out->{trial}->{name}' trial");
+        }
+        if (not $upload_files) {
+            push(@$messages,'- publish_probandlistentrytag_pdfs finished (specify --upload to store the files)');
+        } elsif (not ('ARRAY' eq ref $uploads and (scalar @$uploads > 0))) {
+            push(@$messages,'- publish_probandlistentrytag_pdfs finished (no proband list attribute values, no files exported)');
+        }
         return 1;
     }
 }

@@ -53,6 +53,7 @@ our @EXPORT_OK = qw(
 
     $ecrf_data_export_pdf_filename
     $ecrf_data_export_pdfs_filename
+    $probandlistentrytag_export_pdfs_filename
 
     $ecrf_data_export_files_filename
     $ecrf_data_export_files_zip
@@ -87,6 +88,8 @@ our $ecrfs_export_xls_filename = "%s%s";
 
 our $ecrf_data_export_pdf_filename = '%s%s';
 our $ecrf_data_export_pdfs_filename = '%s_%s%s';
+# the proband list forms (proband list attribute values) of a proband: proband id, timestamp, extension
+our $probandlistentrytag_export_pdfs_filename = 'ecrf_proband_list_%s_%s%s';
 
 # the files of exported FILE values: one zip, or individual files
 our $ecrf_data_export_files_filename = '%s%s';
@@ -121,6 +124,7 @@ sub update_settings {
 
         $ecrf_data_export_pdf_filename = $data->{ecrf_data_export_pdf_filename} if exists $data->{ecrf_data_export_pdf_filename};
         $ecrf_data_export_pdfs_filename = $data->{ecrf_data_export_pdfs_filename} if exists $data->{ecrf_data_export_pdfs_filename};
+        $probandlistentrytag_export_pdfs_filename = $data->{probandlistentrytag_export_pdfs_filename} if exists $data->{probandlistentrytag_export_pdfs_filename};
 
         $ecrf_data_export_files_filename = $data->{ecrf_data_export_files_filename} if exists $data->{ecrf_data_export_files_filename};
         $ecrf_data_export_files_zip = stringtobool($data->{ecrf_data_export_files_zip}) if exists $data->{ecrf_data_export_files_zip};
