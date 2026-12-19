@@ -32,6 +32,8 @@ our @EXPORT_OK = qw(
     get_probandlistentrytagvalues
     set_probandlistentrytagvalues
 
+    render_probandlistentrytags
+
 );
 
 my $default_restapi = \&get_ctsms_restapi;
@@ -54,6 +56,13 @@ my $get_setprobandlistentrytagvalues_path_query = sub {
     $params{force} = booltostring($force) if defined $force;
     $params{tz} = $tz if $tz;
     return 'probandlistentrytagvalue/' . get_query_string(\%params);
+};
+
+my $get_renderprobandlistentrytags_path_query = sub {
+    my ($listentry_id, $blank) = @_;
+    my %params = ();
+    $params{blank} = booltostring($blank);
+    return 'probandlistentry/' . $listentry_id . '/tagvalues/pdf' . get_query_string(\%params);
 };
 
 my $fieldnames = [
@@ -93,6 +102,14 @@ sub set_probandlistentrytagvalues {
     my ($in,$force,$tz,$load_recursive,$restapi,$headers) = @_;
     my $api = _get_api($restapi,$default_restapi);
     return builditems_fromrows($api->put(&$get_setprobandlistentrytagvalues_path_query($force,$tz),$in,$headers),$load_recursive,$restapi);
+
+}
+
+sub render_probandlistentrytags {
+
+    my ($listentry_id, $blank, $restapi, $headers) = @_;
+    my $api = _get_api($restapi,$default_restapi);
+    return $api->get_file(&$get_renderprobandlistentrytags_path_query($listentry_id, $blank),$headers);
 
 }
 

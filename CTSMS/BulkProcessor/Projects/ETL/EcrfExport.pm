@@ -66,6 +66,7 @@ use CTSMS::BulkProcessor::Projects::ETL::EcrfExporter::Settings qw(
 
     $ecrf_data_export_pdf_filename
     $ecrf_data_export_pdfs_filename
+    $probandlistentrytag_export_pdfs_filename
 
     $ecrf_data_export_files_filename
     $ecrf_data_export_files_zip
@@ -163,6 +164,7 @@ our @EXPORT_OK = qw(
     publish_ecrf_data_xls
     publish_ecrf_data_pdf
     publish_ecrf_data_pdfs
+    publish_probandlistentrytag_pdfs
     publish_ecrf_data_files
 
     publish_audit_trail_xls
@@ -208,6 +210,18 @@ sub publish_ecrf_data_pdfs {
     my ($upload_files,$signed) = @_;
     my $context = { upload_files => $upload_files, signed => $signed, };
     my $result = _init_ecrf_data_pdfs_context($context);
+
+    $result = _export_items($context) if $result;
+
+    return ($result,$context->{warning_count},$context->{uploads});
+
+}
+
+sub publish_probandlistentrytag_pdfs {
+
+    my ($upload_files) = @_;
+    my $context = { upload_files => $upload_files, };
+    my $result = _init_probandlistentrytag_pdfs_context($context);
 
     $result = _export_items($context) if $result;
 
@@ -772,6 +786,66 @@ sub _init_ecrf_data_pdfs_context {
             return CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfStatusEntry::get_ecrfpdfvo($context->{listentry}->{id}, undef, undef, $context->{signed} ? 1 : undef);
         }
         return undef;
+
+    };
+    return $result;
+}
+
+sub _init_probandlistentrytag_pdfs_context {
+    my ($context) = @_;
+
+    my $result = 1;
+    $context->{ecrf_data_trial} = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Trial::get_item($ecrf_data_trial_id);
+
+    $context->{error_count} = 0;
+    $context->{warning_count} = 0;
+
+    $context->{api_listentries_page} = [];
+    $context->{api_listentries_page_num} = 0;
+    $context->{api_listentries_page_total_count} = undef;
+
+    $context->{timestamp_digits} = timestampdigits();
+    $context->{uploads} = [];
+    $context->{items_row_block} = 1;
+    $context->{item_to_row_code} = sub {
+        my ($context,$listentry) = @_;
+
+        # the tag values hold all proband list attributes of the trial, the ones without a saved value as presets (no id):
+        my $saved_value_count = scalar grep { defined $_->{id}; } @{_get_probandlistentrytagvalues($context,1)};
+        my $lwp_response;
+        if ($saved_value_count > 0) {
+            $lwp_response = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::ProbandListEntryTagValues::render_probandlistentrytags($listentry->{id}, 0);
+            _info($context,'proband ' . $listentry->{proband}->alias() . ' proband list form pdf rendered: ' . $saved_value_count . ' value(s)');
+        } else {
+            _info($context,'proband ' . $listentry->{proband}->alias() . ' has no proband list attribute values, skipped');
+        }
+
+        return $lwp_response;
+    };
+    $context->{export_code} = sub {
+        my ($context,$lwp_response) = @_;
+        $lwp_response = $lwp_response->[0] if $lwp_response;
+
+        if ($lwp_response and defined $lwp_response->content_ref) {
+            my $filename = sprintf($probandlistentrytag_export_pdfs_filename,$context->{listentry}->{proband}->{id},$context->{timestamp_digits}, $pdfextension);
+
+            my $out;
+            $out = CTSMS::BulkProcessor::RestRequests::ctsms::shared::FileService::File::upload(_get_file_in($filename,'PDF/' . $context->{timestamp_digits} . '/'),
+                $lwp_response->content_ref,$filename,$pdfmimetype) if $context->{upload_files};
+            if ($out) {
+                push(@{$context->{uploads}}, [ $out,undef,$filename,$pdfmimetype ] );
+                return 1;
+            } else {
+                return not $context->{upload_files};
+            }
+        }
+        return 1; # list entry skipped, or the empty last block
+    };
+    $context->{api_get_items_code} = sub {
+        my ($context) = @_;
+
+        $context->{listentry} = _next_listentry($context);
+        return $context->{listentry};
 
     };
     return $result;
