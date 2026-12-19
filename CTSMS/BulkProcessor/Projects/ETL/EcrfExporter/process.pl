@@ -574,7 +574,11 @@ sub publish_probandlistentrytag_pdfs_task {
             my ($out,$filename) = @$upload;
             push(@$messages,"- file '$out->{title}' (file ID $out->{id}) added to the '$out->{trial}->{name}' trial");
         }
-        push(@$messages,'- publish_probandlistentrytag_pdfs finished (specify --upload to store the files)') unless ('ARRAY' eq ref $uploads and (scalar @$uploads > 0));
+        if (not $upload_files) {
+            push(@$messages,'- publish_probandlistentrytag_pdfs finished (specify --upload to store the files)');
+        } elsif (not ('ARRAY' eq ref $uploads and (scalar @$uploads > 0))) {
+            push(@$messages,'- publish_probandlistentrytag_pdfs finished (no proband list attribute values, no files exported)');
+        }
         return 1;
     }
 }
