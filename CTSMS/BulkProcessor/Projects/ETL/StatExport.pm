@@ -171,7 +171,10 @@ sub get_selection_codes {
             $code->{code} = $code->{position};
         }
     }
-    delete $_->{position} foreach @codes;
+    foreach my $code (@codes) {
+        delete $code->{position};
+        $code->{code} = 0 + $code->{code}; # a number in the dictionary, also after the hash key use above
+    }
     return \@codes;
 }
 
