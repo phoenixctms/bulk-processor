@@ -167,14 +167,14 @@ sub get_selection_codes {
         push(@codes,{ value => $value->{value}, code => $code, label => $value->{name} // $value->{value}, position => $position, });
     }
     my %seen = ();
-    if (grep { $seen{$_->{code}}++; } @codes) {
+    if (grep { $seen{_format_number($_->{code})}++; } @codes) {
         foreach my $code (@codes) {
             $code->{code} = $code->{position};
         }
     }
     foreach my $code (@codes) {
         delete $code->{position};
-        $code->{code} = 0 + $code->{code}; # a number in the dictionary, also after the hash key use above
+        $code->{code} = 0 + $code->{code}; # a number in the dictionary
     }
     return \@codes;
 }
@@ -425,7 +425,7 @@ sub _convert {
 sub _log_conversion_warnings {
     my ($context) = @_;
     foreach my $col (@{$context->{columns}}) {
-        rowprocessingwarn(undef,"column '$col->{colname}': $col->{sas_truncated} value(s) longer than the SAS limit of $sas_string_max_bytes bytes are truncated",getlogger(__PACKAGE__))
+        rowprocessingwarn(undef,"column '$col->{colname}': $col->{sas_truncated} value(s) longer than " . ($sas_string_max_bytes - 2) . " bytes in the .sas file (where \\\\, line breaks and \" take 2 bytes) are truncated there",getlogger(__PACKAGE__))
             if $col->{sas_truncated};
         rowprocessingwarn(undef,"column '$col->{colname}': $col->{invalid} value(s) not convertible to $col->{type} written as missing (e.g. '$col->{invalid_example}')",getlogger(__PACKAGE__))
             if $col->{invalid};
@@ -625,7 +625,7 @@ sub _sav_value_label_records {
     foreach my $var (@$vars) {
         my $codes = $var->{col}->{codes};
         next unless ($codes and scalar @$codes);
-        my $key = join("\x1F",map { $_->{code} . "\x1E" . ($_->{label} // ''); } @$codes);
+        my $key = join("\x1F",map { _format_number($_->{code}) . "\x1E" . ($_->{label} // ''); } @$codes);
         push(@order,$key) unless exists $sets{$key};
         $sets{$key} //= { codes => $codes, indexes => [], };
         push(@{$sets{$key}->{indexes}},$var->{segments}->[0]->{index});
@@ -634,7 +634,7 @@ sub _sav_value_label_records {
     foreach my $key (@order) {
         my $set = $sets{$key};
         my %seen = ();
-        my @codes = grep { not $seen{$_->{code}}++; } @{$set->{codes}};
+        my @codes = grep { not $seen{_format_number($_->{code})}++; } @{$set->{codes}};
         $records .= pack('l<l<',3,scalar @codes);
         foreach my $code (@codes) {
             my $label = _truncate_bytes(_utf8($code->{label} // ''),$spss_value_label_max_bytes);
@@ -751,8 +751,8 @@ sub _sas_program_head {
     foreach my $col (@$columns) {
         next unless ($col->{codes} and scalar @{$col->{codes}});
         my %seen = ();
-        my @codes = grep { not $seen{$_->{code}}++; } @{$col->{codes}};
-        my $key = join("\x1F",map { $_->{code} . "\x1E" . ($_->{label} // ''); } @codes);
+        my @codes = grep { not $seen{_format_number($_->{code})}++; } @{$col->{codes}};
+        my $key = join("\x1F",map { _format_number($_->{code}) . "\x1E" . ($_->{label} // ''); } @codes);
         unless (exists $formats{$key}) {
             $format_count++;
             $formats{$key} = 'vl' . $format_count . 'f';
