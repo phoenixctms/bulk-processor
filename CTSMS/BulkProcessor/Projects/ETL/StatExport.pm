@@ -78,6 +78,7 @@ my $spss_segment_width = 255; # width of a very long string segment ...
 my $spss_segment_count_width = 252; # ... a string of width w has ceil(w / 252) segments
 my $sas_label_max_bytes = 256;
 my $sas_string_max_bytes = 32767;
+my $sas_lrecl = 32767; # a data line holds at least one complete value: escaped text + 2 quotes
 my $sas_line_wrap = 200; # data lines are wrapped between values after this many bytes
 
 my %spss_reserved = map { $_ => 1; } qw(all and by eq ge gt le lt ne not or to with);
@@ -182,9 +183,19 @@ sub write_dictionary {
     my ($filename,$columns,$title) = @_;
     local *DICT;
     open(DICT,'>:raw',$filename) or fileerror("cannot write dictionary '$filename': $!",getlogger(__PACKAGE__));
-    print DICT JSON->new->utf8->canonical->encode({ title => $title, columns => $columns, });
-    close(DICT);
+    _print_file(*DICT,$filename,JSON->new->utf8->canonical->encode({ title => $title, columns => $columns, }));
+    _close_file(*DICT,$filename);
     return 1;
+}
+
+sub _print_file {
+    my ($fh,$filename,$data) = @_;
+    print $fh $data or fileerror("cannot write '$filename': $!",getlogger(__PACKAGE__));
+}
+
+sub _close_file {
+    my ($fh,$filename) = @_;
+    close($fh) or fileerror("cannot write '$filename': $!",getlogger(__PACKAGE__));
 }
 
 sub read_dictionary {
@@ -207,16 +218,16 @@ sub write_sav {
 
     local *SAV;
     open(SAV,'>:raw',$filename) or fileerror("cannot write '$filename': $!",getlogger(__PACKAGE__));
-    print SAV _sav_header($context,$vars,$file_label);
-    print SAV _sav_variable_records($vars);
-    print SAV _sav_value_label_records($vars);
-    print SAV _sav_machine_integer_info();
-    print SAV _sav_machine_float_info();
-    print SAV _sav_display_record($vars);
-    print SAV _sav_long_names_record($vars);
-    print SAV _sav_very_long_strings_record($vars);
-    print SAV _sav_encoding_record();
-    print SAV pack('l<l<',999,0);
+    _print_file(*SAV,$filename,_sav_header($context,$vars,$file_label));
+    _print_file(*SAV,$filename,_sav_variable_records($vars));
+    _print_file(*SAV,$filename,_sav_value_label_records($vars));
+    _print_file(*SAV,$filename,_sav_machine_integer_info());
+    _print_file(*SAV,$filename,_sav_machine_float_info());
+    _print_file(*SAV,$filename,_sav_display_record($vars));
+    _print_file(*SAV,$filename,_sav_long_names_record($vars));
+    _print_file(*SAV,$filename,_sav_very_long_strings_record($vars));
+    _print_file(*SAV,$filename,_sav_encoding_record());
+    _print_file(*SAV,$filename,pack('l<l<',999,0));
 
     my $rows = 0;
     _process_rows($module,$context,sub {
@@ -225,10 +236,10 @@ sub write_sav {
         for (my $i = 0; $i < scalar @$vars; $i++) {
             $case .= _sav_value($vars->[$i],$values->[$i]);
         }
-        print SAV $case;
+        _print_file(*SAV,$filename,$case);
         $rows++;
     });
-    close(SAV);
+    _close_file(*SAV,$filename);
     _log_conversion_warnings($context);
     processing_info(undef,"$rows rows written to '$filename'",getlogger(__PACKAGE__));
     return 1;
@@ -236,11 +247,11 @@ sub write_sav {
 
 sub write_sas {
     my ($filename,$module,$columns,$dataset_name,$title) = @_;
-    my $context = _prepare($module,$columns,$sas_name_max_length);
+    my $context = _prepare($module,$columns,$sas_name_max_length,1);
 
     local *SAS;
     open(SAS,'>:raw',$filename) or fileerror("cannot write '$filename': $!",getlogger(__PACKAGE__));
-    print SAS _utf8(_sas_program_head($context,$dataset_name,$title));
+    _print_file(*SAS,$filename,_utf8(_sas_program_head($context,$dataset_name,$title)));
     my $rows = 0;
     _process_rows($module,$context,sub {
         my ($values) = @_;
@@ -256,11 +267,11 @@ sub write_sas {
             }
         }
         $text .= $line . "\n";
-        print SAS $text;
+        _print_file(*SAS,$filename,$text);
         $rows++;
     });
-    print SAS ";;;;\nRUN;\n";
-    close(SAS);
+    _print_file(*SAS,$filename,";;;;\nRUN;\n");
+    _close_file(*SAS,$filename);
     _log_conversion_warnings($context);
     processing_info(undef,"$rows rows written to '$filename'",getlogger(__PACKAGE__));
     return 1;
@@ -270,7 +281,7 @@ sub write_sas {
 
 sub _prepare {
     # check the names, set the target names and labels, scan the data for widths/formats
-    my ($module,$columns,$name_max_length) = @_;
+    my ($module,$columns,$name_max_length,$check_sas) = @_;
     my $fieldnames = &{$module . '::gettablefieldnames'}();
     runerror('no table to export, run the horizontal export first',getlogger(__PACKAGE__)) unless defined $fieldnames;
     my %fieldindex = ();
@@ -288,6 +299,8 @@ sub _prepare {
         my $col = { %$column };
         $col->{label} //= $col->{colname};
         $col->{max_bytes} = 0;
+        $col->{sas_bytes} = 0;
+        $col->{sas_truncated} = 0;
         $col->{decimals} = 0;
         $col->{int_digits} = 1;
         $col->{invalid} = 0;
@@ -333,6 +346,11 @@ sub _prepare {
             if ($STRING eq $col->{type}) {
                 my $bytes = length(_utf8($value));
                 $col->{max_bytes} = $bytes if $bytes > $col->{max_bytes};
+                if ($check_sas and defined $value) {
+                    my ($escaped,$truncated) = _sas_escape($value);
+                    $col->{sas_bytes} = length($escaped) if length($escaped) > $col->{sas_bytes};
+                    $col->{sas_truncated}++ if $truncated;
+                }
             } elsif ($INTEGER_TYPE eq $col->{type} or $NUMBER eq $col->{type}) {
                 _update_number_format($col,$value) if defined $value;
             }
@@ -407,6 +425,8 @@ sub _convert {
 sub _log_conversion_warnings {
     my ($context) = @_;
     foreach my $col (@{$context->{columns}}) {
+        rowprocessingwarn(undef,"column '$col->{colname}': $col->{sas_truncated} value(s) longer than the SAS limit of $sas_string_max_bytes bytes are truncated",getlogger(__PACKAGE__))
+            if $col->{sas_truncated};
         rowprocessingwarn(undef,"column '$col->{colname}': $col->{invalid} value(s) not convertible to $col->{type} written as missing (e.g. '$col->{invalid_example}')",getlogger(__PACKAGE__))
             if $col->{invalid};
     }
@@ -456,7 +476,10 @@ sub _update_number_format {
 }
 
 sub _format_number {
-    my $text = sprintf('%.15g',shift);
+    # shortest of 15 or 17 significant digits that reads back as the same double
+    my $number = shift;
+    my $text = sprintf('%.15g',$number);
+    $text = sprintf('%.17g',$number) if (0 + $text) != $number;
     return $text;
 }
 
@@ -745,7 +768,7 @@ sub _sas_program_head {
         push(@lines,'PROC FORMAT;',@format_lines,'RUN;');
     }
     push(@lines,'DATA ' . $dataset_name . ';');
-    push(@lines,'  INFILE DATALINES4 DSD DLM=\'|\' LRECL=32767;');
+    push(@lines,'  INFILE DATALINES4 DSD DLM=\'|\' LRECL=' . $sas_lrecl . ';');
     my @length = ();
     my @format = ();
     my @label = ();
@@ -754,9 +777,9 @@ sub _sas_program_head {
     foreach my $col (@$columns) {
         my $type = $col->{type};
         if ($STRING eq $type) {
-            my $length = $col->{max_bytes};
+            # the escaped text is read, restored in place (never longer than the escaped text):
+            my $length = $col->{sas_bytes};
             $length = 1 if $length < 1;
-            $length = $sas_string_max_bytes if $length > $sas_string_max_bytes;
             push(@length,"    $col->{name} \$ $length");
             push(@input,"    $col->{name} \$");
             $strings++;
@@ -780,11 +803,12 @@ sub _sas_program_head {
     push(@lines,'  LABEL',@label,'  ;');
     push(@lines,'  INPUT',@input,'  ;');
     if ($strings) {
-        # line breaks in texts are written as \n, backslashes as \\:
+        # texts are written with \\ for a backslash, \n for a line break and \q for a double quote.
+        # 'FF'x never occurs in UTF-8 text, so it can hold the backslashes while restoring:
         push(@lines,
             '  ARRAY _phx_chr _CHARACTER_;',
             '  DO _phx_i = 1 TO DIM(_phx_chr);',
-            '    IF INDEX(_phx_chr{_phx_i}, \'\\\') > 0 THEN _phx_chr{_phx_i} = TRANWRD(TRANWRD(TRANWRD(_phx_chr{_phx_i}, \'\\\\\', \'1F\'x), \'\\n\', \'0A\'x), \'1F\'x, \'\\\');',
+            '    IF INDEX(_phx_chr{_phx_i}, \'\\\') > 0 THEN _phx_chr{_phx_i} = TRANWRD(TRANWRD(TRANWRD(TRANWRD(_phx_chr{_phx_i}, \'\\\\\', \'FF\'x), \'\\n\', \'0A\'x), \'\\q\', \'"\'), \'FF\'x, \'\\\');',
             '  END;',
             '  DROP _phx_i;',
         );
@@ -793,15 +817,41 @@ sub _sas_program_head {
     return join("\n",@lines) . "\n";
 }
 
+sub _sas_escape_bytes {
+    my ($bytes) = @_;
+    $bytes =~ s/\\/\\\\/g;
+    $bytes =~ s/\n/\\n/g;
+    $bytes =~ s/"/\\q/g;
+    return $bytes;
+}
+
+sub _sas_escape {
+    # utf-8 bytes with \\, \n, \q escapes, no double quotes left, at most $sas_string_max_bytes - 2 long
+    # (so a value with its quotes fits the record length). returns the escaped bytes, and whether it was cut.
+    my ($value) = @_;
+    my $bytes = _utf8($value);
+    $bytes =~ s/\r\n?/\n/g;
+    my $max = $sas_string_max_bytes - 2;
+    my $escaped = _sas_escape_bytes($bytes);
+    return ($escaped,0) if length($escaped) <= $max;
+    my $length = 0;
+    my $raw = 0;
+    while ($raw < length($bytes)) {
+        my $width = (substr($bytes,$raw,1) =~ /[\\\n"]/ ? 2 : 1);
+        last if $length + $width > $max;
+        $length += $width;
+        $raw++;
+    }
+    return (_sas_escape_bytes(_truncate_bytes($bytes,$raw)),1);
+}
+
 sub _sas_token {
     my ($col,$value) = @_;
     my $type = $col->{type};
     if ($STRING eq $type) {
-        my $bytes = _truncate_bytes(_utf8($value),$sas_string_max_bytes);
-        $bytes =~ s/\\/\\\\/g;
-        $bytes =~ s/\r\n?|\n/\\n/g;
-        $bytes =~ s/"/""/g;
-        return '"' . $bytes . '"';
+        return '""' unless defined $value;
+        my ($escaped) = _sas_escape($value);
+        return '"' . $escaped . '"';
     }
     return '.' unless defined $value;
     if ($DATE_TYPE eq $type) {
