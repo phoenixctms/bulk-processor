@@ -46,6 +46,7 @@ use CTSMS::BulkProcessor::Projects::ETL::EcrfSettings qw(
     get_proband_columns
     get_probandlistentry_columns
 
+    $ecrf_proband_date_of_birth_column_name
 );
 #$ecrf_data_listentrytags
 #$ecrf_data_row_block
@@ -57,6 +58,8 @@ use CTSMS::BulkProcessor::Projects::ETL::EcrfExporter::Settings qw(
     $ecrf_data_export_upload_folder
     $ecrf_data_export_sqlite_filename
     $ecrf_data_export_horizontal_csv_filename
+    $ecrf_data_export_sav_filename
+    $ecrf_data_export_sas_filename
     $ecrf_data_export_xls_filename
     $ecrf_data_export_xlsx
 
@@ -144,6 +147,14 @@ use CTSMS::BulkProcessor::Projects::ETL::Dao::EcrfDataVertical qw();
 use CTSMS::BulkProcessor::Projects::ETL::Dao::EcrfDataHorizontal qw();
 
 use CTSMS::BulkProcessor::Projects::ETL::ExcelExport qw();
+use CTSMS::BulkProcessor::Projects::ETL::StatExport qw(
+    get_field_column
+    get_fixed_column
+    write_dictionary
+    read_dictionary
+    write_sav
+    write_sas
+);
 use CTSMS::BulkProcessor::Projects::ETL::ExportFiles qw(
     get_export_file_value
     publish_export_files
@@ -161,6 +172,8 @@ our @EXPORT_OK = qw(
 
     publish_ecrf_data_sqlite
     publish_ecrf_data_horizontal_csv
+    publish_ecrf_data_sav
+    publish_ecrf_data_sas
     publish_ecrf_data_xls
     publish_ecrf_data_pdf
     publish_ecrf_data_pdfs
@@ -376,6 +389,86 @@ sub publish_ecrf_data_horizontal_csv {
         $tablefilename,$filename,$CTSMS::BulkProcessor::SqlConnectors::CSVDB::mimetype) : undef),
         $tablefilename,$filename,$CTSMS::BulkProcessor::SqlConnectors::CSVDB::mimetype);
 
+}
+
+sub publish_ecrf_data_sav {
+
+    my ($upload_files,$signed) = @_;
+    my $filename = sprintf($ecrf_data_export_sav_filename,timestampdigits() . ($signed ? '_signed' : ''), $CTSMS::BulkProcessor::Projects::ETL::StatExport::savextension);
+    my $outputfile = $output_path . $filename;
+    my ($columns,$title) = read_dictionary(_get_stat_dictionary_filename());
+    my $result = write_sav($outputfile,'CTSMS::BulkProcessor::Projects::ETL::Dao::EcrfDataHorizontal',$columns,$title);
+    destroy_all_dbs();
+
+    return (($upload_files ? CTSMS::BulkProcessor::RestRequests::ctsms::shared::FileService::File::upload(_get_file_in($filename,'SPSS/'),
+        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::StatExport::savmimetype) : undef),
+        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::StatExport::savmimetype) if $result;
+    return undef;
+
+}
+
+sub publish_ecrf_data_sas {
+
+    my ($upload_files,$signed) = @_;
+    my $filename = sprintf($ecrf_data_export_sas_filename,timestampdigits() . ($signed ? '_signed' : ''), $CTSMS::BulkProcessor::Projects::ETL::StatExport::sasextension);
+    my $outputfile = $output_path . $filename;
+    my ($columns,$title) = read_dictionary(_get_stat_dictionary_filename());
+    my $result = write_sas($outputfile,'CTSMS::BulkProcessor::Projects::ETL::Dao::EcrfDataHorizontal',$columns,'ecrf_data',$title);
+    destroy_all_dbs();
+
+    return (($upload_files ? CTSMS::BulkProcessor::RestRequests::ctsms::shared::FileService::File::upload(_get_file_in($filename,'SAS/'),
+        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::StatExport::sasmimetype) : undef),
+        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::StatExport::sasmimetype) if $result;
+    return undef;
+
+}
+
+sub _get_stat_dictionary_filename {
+    return $output_path . 'ecrf_data_horizontal_dictionary.json';
+}
+
+sub _get_stat_title {
+    my $item = shift;
+    foreach my $title ($item->{title}, $item->{field}->{title}, $item->{field}->{name}) {
+        return $title if (defined $title and length($title));
+    }
+    return undef;
+}
+
+sub _write_stat_dictionary {
+    # types, labels and selection codes of the horizontal columns, for the SPSS/SAS output
+    my ($context) = @_;
+    my @columns = ();
+    push(@columns,get_fixed_column('proband_id','integer','proband ID'));
+    my $date_of_birth_colname = lc($ecrf_proband_date_of_birth_column_name // '');
+    foreach my $colname (get_proband_columns()) {
+        push(@columns,get_fixed_column($colname,((length($date_of_birth_colname) and $colname eq $date_of_birth_colname) ? 'date' : 'string')));
+    }
+    foreach my $tag_col (keys %{$context->{listentrytag_map}}) {
+        my $tag = $context->{listentrytag_map}->{$tag_col};
+        $tag = $tag->[-1] if 'ARRAY' eq ref $tag;
+        push(@columns,get_field_column(colname => $tag_col, field => $tag->{field}, title => _get_stat_title($tag)));
+    }
+    foreach my $colname (get_probandlistentry_columns()) {
+        push(@columns,get_fixed_column($colname,'string'));
+    }
+    foreach my $column (@{$context->{columns}}) {
+        my $ecrffield = $column->{ecrffield};
+        my @label_context = ();
+        push(@label_context,join(' ',grep { defined $_ and length($_); } ($ecrffield->{ecrf}->{name}, $ecrffield->{ecrf}->{revision})));
+        push(@label_context,'visit ' . $column->{visit}->{token}) if defined $column->{visit};
+        push(@label_context,'entry ' . ($column->{repeat_index} + 1)) if defined $column->{repeat_index};
+        push(@label_context,'row ' . ($column->{index} + 1)) if defined $column->{index};
+        push(@columns,get_field_column(
+            colname => $column->{colname},
+            field => $ecrffield->{field},
+            title => _get_stat_title($ecrffield),
+            context => \@label_context,
+            selection_set_value => $column->{selection_set_value},
+        ));
+    }
+    return write_dictionary(_get_stat_dictionary_filename(),\@columns,
+        join(' ',grep { defined $_ and length($_); } ($context->{ecrf_data_trial}->{name}, 'eCRF data')));
 }
 
 sub publish_ecrf_data_xls {
@@ -719,6 +812,7 @@ sub export_ecrf_data_horizontal {
     # create tables:
     $result = CTSMS::BulkProcessor::Projects::ETL::Dao::EcrfDataHorizontal::create_table(proband_criteria_active() ? 1 : $ecrf_data_truncate_table,
         [ map { $_->{colname}; } @{$context->{columns}} ],$context->{listentrytag_map}) if $result;
+    $result = _write_stat_dictionary($context) if $result;
 
     $result = _export_items($context) if $result;
     undef $context->{db};

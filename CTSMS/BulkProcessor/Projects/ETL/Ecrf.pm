@@ -37,6 +37,10 @@ use CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Ecrf qw();
 use CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfField qw();
 use CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::ProbandListEntryTag qw();
 
+use CTSMS::BulkProcessor::Projects::ETL::StatExport qw(
+    $sas_name_max_length
+);
+
 use CTSMS::BulkProcessor::Array qw(array_to_map itemcount);
 
 require Exporter;
@@ -154,7 +158,11 @@ sub get_horizontal_cols {
         if ($import) {
             _error($context,$dupe_colname_label) if exists $dupe_map{$colname};
         } else {
-            _warn($context,"$colname length: $length") if $length > $max_colname_length_warn;
+            if ($length > $max_colname_length_warn) {
+                _warn($context,"$colname length: $length");
+            } elsif ($length > $sas_name_max_length) {
+                _warn($context,"$colname length: $length (SAS export: max. $sas_name_max_length, shortened there)");
+            }
             _warn($context,$dupe_colname_label) if exists $dupe_map{$colname};
         }
         $dupe_map{$colname} = $column;
