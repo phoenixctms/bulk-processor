@@ -91,6 +91,8 @@ use CTSMS::BulkProcessor::Projects::ETL::EcrfExport qw(
 
     publish_ecrf_data_sqlite
     publish_ecrf_data_horizontal_csv
+    publish_ecrf_data_sav
+    publish_ecrf_data_sas
     publish_ecrf_data_xls
     publish_ecrf_data_pdf
     publish_ecrf_data_pdfs
@@ -125,6 +127,12 @@ push(@TASK_OPTS,$publish_ecrf_data_sqlite_task_opt);
 
 my $publish_ecrf_data_horizontal_csv_task_opt = 'publish_ecrf_data_horizontal_csv';
 push(@TASK_OPTS,$publish_ecrf_data_horizontal_csv_task_opt);
+
+my $publish_ecrf_data_sav_task_opt = 'publish_ecrf_data_sav';
+push(@TASK_OPTS,$publish_ecrf_data_sav_task_opt);
+
+my $publish_ecrf_data_sas_task_opt = 'publish_ecrf_data_sas';
+push(@TASK_OPTS,$publish_ecrf_data_sas_task_opt);
 
 my $publish_ecrf_data_xls_task_opt = 'publish_ecrf_data_xls';
 push(@TASK_OPTS,$publish_ecrf_data_xls_task_opt);
@@ -283,6 +291,12 @@ sub main {
                 $completion = $result;
             } elsif (lc($publish_ecrf_data_horizontal_csv_task_opt) eq lc($task)) {
                 $result &= publish_ecrf_data_horizontal_csv_task(\@messages,\@attachmentfiles) if taskinfo($publish_ecrf_data_horizontal_csv_task_opt,\$result,1);
+                $completion = $result;
+            } elsif (lc($publish_ecrf_data_sav_task_opt) eq lc($task)) {
+                $result &= publish_ecrf_data_sav_task(\@messages,\@attachmentfiles) if taskinfo($publish_ecrf_data_sav_task_opt,\$result,1);
+                $completion = $result;
+            } elsif (lc($publish_ecrf_data_sas_task_opt) eq lc($task)) {
+                $result &= publish_ecrf_data_sas_task(\@messages,\@attachmentfiles) if taskinfo($publish_ecrf_data_sas_task_opt,\$result,1);
                 $completion = $result;
             } elsif (lc($publish_ecrf_data_xls_task_opt) eq lc($task)) {
                 $result &= publish_ecrf_data_xls_task(\@messages,\@attachmentfiles) if taskinfo($publish_ecrf_data_xls_task_opt,\$result,1);
@@ -499,6 +513,42 @@ sub publish_ecrf_data_horizontal_csv_task {
     } else {
         push(@$messages,"- file '$out->{title}' (file ID $out->{id}) added to the '$out->{trial}->{name}' trial") if $out;
         push(@$messages,'- publish_ecrf_data_horizontal_csv finished (specify --upload to store the files)') unless $out;
+        return 1;
+    }
+}
+
+sub publish_ecrf_data_sav_task {
+    my ($messages,$attachmentfiles) = @_;
+    return 0 if _query_requires_same_run_export('publish_ecrf_data_sav',$messages,0,1);
+    my $out = undef;
+    eval {
+        ($out,@job_file) = publish_ecrf_data_sav($upload_files,$signed);
+    };
+    my $err = $@;
+    if ($err) {
+        push(@$messages,'publish_ecrf_data_sav error: ' . $err);
+        return 0;
+    } else {
+        push(@$messages,"- file '$out->{title}' (file ID $out->{id}) added to the '$out->{trial}->{name}' trial") if $out;
+        push(@$messages,'- publish_ecrf_data_sav finished (specify --upload to store the files)') unless $out;
+        return 1;
+    }
+}
+
+sub publish_ecrf_data_sas_task {
+    my ($messages,$attachmentfiles) = @_;
+    return 0 if _query_requires_same_run_export('publish_ecrf_data_sas',$messages,0,1);
+    my $out = undef;
+    eval {
+        ($out,@job_file) = publish_ecrf_data_sas($upload_files,$signed);
+    };
+    my $err = $@;
+    if ($err) {
+        push(@$messages,'publish_ecrf_data_sas error: ' . $err);
+        return 0;
+    } else {
+        push(@$messages,"- file '$out->{title}' (file ID $out->{id}) added to the '$out->{trial}->{name}' trial") if $out;
+        push(@$messages,'- publish_ecrf_data_sas finished (specify --upload to store the files)') unless $out;
         return 1;
     }
 }

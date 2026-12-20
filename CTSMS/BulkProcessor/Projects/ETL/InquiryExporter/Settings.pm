@@ -48,6 +48,8 @@ our @EXPORT_OK = qw(
     $inquiry_data_export_upload_folder
     $inquiry_data_export_sqlite_filename
     $inquiry_data_export_horizontal_csv_filename
+    $inquiry_data_export_sav_filename
+    $inquiry_data_export_sas_filename
     $inquiry_data_export_xls_filename
     $inquiry_data_export_xlsx
 
@@ -71,6 +73,8 @@ our $inquiry_data_ignore_duplicates = 0;
 our $inquiry_data_export_upload_folder = '';
 our $inquiry_data_export_sqlite_filename = '%s%s';
 our $inquiry_data_export_horizontal_csv_filename = '%s%s';
+our $inquiry_data_export_sav_filename = '%s%s';
+our $inquiry_data_export_sas_filename = '%s%s';
 our $inquiry_data_export_xls_filename = '%s%s';
 our $inquiry_data_export_xlsx = 0;
 
@@ -99,6 +103,8 @@ sub update_settings {
 
         $inquiry_data_export_sqlite_filename = $data->{inquiry_data_export_sqlite_filename} if exists $data->{inquiry_data_export_sqlite_filename};
         $inquiry_data_export_horizontal_csv_filename = $data->{inquiry_data_export_horizontal_csv_filename} if exists $data->{inquiry_data_export_horizontal_csv_filename};
+        $inquiry_data_export_sav_filename = $data->{inquiry_data_export_sav_filename} if exists $data->{inquiry_data_export_sav_filename};
+        $inquiry_data_export_sas_filename = $data->{inquiry_data_export_sas_filename} if exists $data->{inquiry_data_export_sas_filename};
         $inquiry_data_export_xls_filename = $data->{inquiry_data_export_xls_filename} if exists $data->{inquiry_data_export_xls_filename};
         $inquiry_data_export_xlsx = $data->{inquiry_data_export_xlsx} if exists $data->{inquiry_data_export_xlsx};
 

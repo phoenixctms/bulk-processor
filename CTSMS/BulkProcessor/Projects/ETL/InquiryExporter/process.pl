@@ -90,6 +90,8 @@ use CTSMS::BulkProcessor::Projects::ETL::InquiryExport qw(
 
     publish_inquiry_data_sqlite
     publish_inquiry_data_horizontal_csv
+    publish_inquiry_data_sav
+    publish_inquiry_data_sas
     publish_inquiry_data_xls
 
     publish_inquiry_data_pdfs
@@ -117,6 +119,12 @@ push(@TASK_OPTS,$publish_inquiry_data_sqlite_task_opt);
 
 my $publish_inquiry_data_horizontal_csv_task_opt = 'publish_inquiry_data_horizontal_csv';
 push(@TASK_OPTS,$publish_inquiry_data_horizontal_csv_task_opt);
+
+my $publish_inquiry_data_sav_task_opt = 'publish_inquiry_data_sav';
+push(@TASK_OPTS,$publish_inquiry_data_sav_task_opt);
+
+my $publish_inquiry_data_sas_task_opt = 'publish_inquiry_data_sas';
+push(@TASK_OPTS,$publish_inquiry_data_sas_task_opt);
 
 my $publish_inquiry_data_xls_task_opt = 'publish_inquiry_data_xls';
 push(@TASK_OPTS,$publish_inquiry_data_xls_task_opt);
@@ -243,6 +251,12 @@ sub main {
                 $completion = $result;
             } elsif (lc($publish_inquiry_data_horizontal_csv_task_opt) eq lc($task)) {
                 $result &= publish_inquiry_data_horizontal_csv_task(\@messages,\@attachmentfiles) if taskinfo($publish_inquiry_data_horizontal_csv_task_opt,\$result,1);
+                $completion = $result;
+            } elsif (lc($publish_inquiry_data_sav_task_opt) eq lc($task)) {
+                $result &= publish_inquiry_data_sav_task(\@messages,\@attachmentfiles) if taskinfo($publish_inquiry_data_sav_task_opt,\$result,1);
+                $completion = $result;
+            } elsif (lc($publish_inquiry_data_sas_task_opt) eq lc($task)) {
+                $result &= publish_inquiry_data_sas_task(\@messages,\@attachmentfiles) if taskinfo($publish_inquiry_data_sas_task_opt,\$result,1);
                 $completion = $result;
             } elsif (lc($publish_inquiry_data_xls_task_opt) eq lc($task)) {
                 $result &= publish_inquiry_data_xls_task(\@messages,\@attachmentfiles) if taskinfo($publish_inquiry_data_xls_task_opt,\$result,1);
@@ -408,6 +422,42 @@ sub publish_inquiry_data_horizontal_csv_task {
     } else {
         push(@$messages,"- file '$out->{title}' (file ID $out->{id}) added to the '$out->{trial}->{name}' trial") if $out;
         push(@$messages,'- publish_inquiry_data_horizontal_csv finished (specify --upload to store the files)') unless $out;
+        return 1;
+    }
+}
+
+sub publish_inquiry_data_sav_task {
+    my ($messages,$attachmentfiles) = @_;
+    return 0 if _query_requires_same_run_export('publish_inquiry_data_sav',$messages,0,1);
+    my $out = undef;
+    eval {
+        ($out,@job_file) = publish_inquiry_data_sav($upload_files);
+    };
+    my $err = $@;
+    if ($err) {
+        push(@$messages,'publish_inquiry_data_sav error: ' . $err);
+        return 0;
+    } else {
+        push(@$messages,"- file '$out->{title}' (file ID $out->{id}) added to the '$out->{trial}->{name}' trial") if $out;
+        push(@$messages,'- publish_inquiry_data_sav finished (specify --upload to store the files)') unless $out;
+        return 1;
+    }
+}
+
+sub publish_inquiry_data_sas_task {
+    my ($messages,$attachmentfiles) = @_;
+    return 0 if _query_requires_same_run_export('publish_inquiry_data_sas',$messages,0,1);
+    my $out = undef;
+    eval {
+        ($out,@job_file) = publish_inquiry_data_sas($upload_files);
+    };
+    my $err = $@;
+    if ($err) {
+        push(@$messages,'publish_inquiry_data_sas error: ' . $err);
+        return 0;
+    } else {
+        push(@$messages,"- file '$out->{title}' (file ID $out->{id}) added to the '$out->{trial}->{name}' trial") if $out;
+        push(@$messages,'- publish_inquiry_data_sas finished (specify --upload to store the files)') unless $out;
         return 1;
     }
 }

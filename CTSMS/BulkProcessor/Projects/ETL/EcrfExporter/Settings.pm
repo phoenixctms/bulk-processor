@@ -44,6 +44,8 @@ our @EXPORT_OK = qw(
     $ecrf_data_export_upload_folder
     $ecrf_data_export_sqlite_filename
     $ecrf_data_export_horizontal_csv_filename
+    $ecrf_data_export_sav_filename
+    $ecrf_data_export_sas_filename
     $ecrf_data_export_xls_filename
     $ecrf_data_export_xlsx
 
@@ -79,6 +81,8 @@ our $ecrf_data_ignore_duplicates = 0;
 our $ecrf_data_export_upload_folder = '';
 our $ecrf_data_export_sqlite_filename = '%s%s';
 our $ecrf_data_export_horizontal_csv_filename = '%s%s';
+our $ecrf_data_export_sav_filename = '%s%s';
+our $ecrf_data_export_sas_filename = '%s%s';
 our $ecrf_data_export_xls_filename = '%s%s';
 our $ecrf_data_export_xlsx = 0;
 
@@ -119,6 +123,8 @@ sub update_settings {
 
         $ecrf_data_export_sqlite_filename = $data->{ecrf_data_export_sqlite_filename} if exists $data->{ecrf_data_export_sqlite_filename};
         $ecrf_data_export_horizontal_csv_filename = $data->{ecrf_data_export_horizontal_csv_filename} if exists $data->{ecrf_data_export_horizontal_csv_filename};
+        $ecrf_data_export_sav_filename = $data->{ecrf_data_export_sav_filename} if exists $data->{ecrf_data_export_sav_filename};
+        $ecrf_data_export_sas_filename = $data->{ecrf_data_export_sas_filename} if exists $data->{ecrf_data_export_sas_filename};
         $ecrf_data_export_xls_filename = $data->{ecrf_data_export_xls_filename} if exists $data->{ecrf_data_export_xls_filename};
         $ecrf_data_export_xlsx = $data->{ecrf_data_export_xlsx} if exists $data->{ecrf_data_export_xlsx};
 
