@@ -105,6 +105,7 @@ use CTSMS::BulkProcessor::Projects::ETL::Import qw(
     
     valid_excel_to_date
     get_selection_set_value_ids
+    get_unit_id
     is_unknown_value
     
     append_probandalias_criterion
@@ -373,7 +374,9 @@ sub _init_horizontal_record {
             _error($context,"no columns mapped") unless scalar @{$context->{columns}};
     
             #not $initialized and
+            my %unit_colnames = map { $_ => 1; } map { $_->{unit_colname} // (); } @{$context->{all_columns}};
             if (my @unknown_colnames = grep { not exists $context->{all_column_map}->{$_}
+                   and not exists $unit_colnames{$_}
                    and not contains($_,[ get_proband_columns() ])
                    and $_ ne 'proband_id'
                    ; } @headerrow) {
@@ -724,6 +727,15 @@ sub _get_inquiryvalue_in {
         } else {
             _warn_or_error($context,"unsupported inquiry field type '$field_type' ($inquiry->{field}->{name})");
             return (undef,0);
+        }
+        if (defined $column->{unit_colname}) {
+            eval {
+                $in{unitId} = get_unit_id($inquiry->{field},$context->{record}->{$column->{unit_colname}},\%in,$old_value);
+            };
+            if ($@) {
+                _warn_or_error($context,$@);
+                return (undef,0);
+            }
         }
         return (\%in,1);
     } else {

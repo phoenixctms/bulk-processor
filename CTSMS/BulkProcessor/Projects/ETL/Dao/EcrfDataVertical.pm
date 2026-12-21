@@ -85,6 +85,7 @@ sub _set_expected_fieldnames {
         'value_integer',
         'value_decimal',
         'value_date',
+        'value_unit',
     );
     foreach my $i (1..$option_col_count) {
         push(@fieldnames,'value_option_' . $i);

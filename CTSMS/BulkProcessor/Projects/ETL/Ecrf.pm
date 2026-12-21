@@ -41,6 +41,11 @@ use CTSMS::BulkProcessor::Projects::ETL::StatExport qw(
     $sas_name_max_length
 );
 
+use CTSMS::BulkProcessor::Projects::ETL::Unit qw(
+    get_unit_colname
+    append_unit_columns
+);
+
 use CTSMS::BulkProcessor::Array qw(array_to_map itemcount);
 
 require Exporter;
@@ -49,6 +54,7 @@ our @EXPORT_OK = qw(
     get_ecrf_map
     get_horizontal_cols
     get_probandlistentrytag_map
+    get_probandlistentrytag_col_map
     get_probandlistentrytag_colname
     get_section_blank
 );
@@ -147,6 +153,8 @@ sub get_horizontal_cols {
             }
         }
     }
+    @columns = append_unit_columns(\@columns,sub { return shift->{ecrffield}->{field}; },$import,sub { _warn($context,shift); });
+
     my $max_colname_length = 0;
     my %dupe_map = ();
     foreach my $column (@columns) {
@@ -260,6 +268,24 @@ sub get_probandlistentrytag_colname {
         listentrytag => $item, col_per_selection_set_value => 0, %colname_abbreviation,
     );
     return $colname;
+}
+
+sub get_probandlistentrytag_col_map {
+    # the columns of the proband list attributes: that of the value, followed by that of its unit, if there are units
+    my ($listentrytag_map) = @_;
+    my %col_map = ();
+    tie(%col_map, 'Tie::IxHash',
+    );
+    foreach my $tag_col (keys %$listentrytag_map) {
+        my $tag = $listentrytag_map->{$tag_col};
+        $tag = $tag->[-1] if 'ARRAY' eq ref $tag;
+        $col_map{$tag_col} = { tag => $tag, tag_col => $tag_col, };
+        if ($tag->{field}->has_units()) {
+            my $unit_colname = get_unit_colname($tag_col);
+            $col_map{$unit_colname} = { tag => $tag, tag_col => $tag_col, unit => 1, } unless exists $listentrytag_map->{$unit_colname};
+        }
+    }
+    return \%col_map;
 }
 
 sub get_probandlistentrytag_map {

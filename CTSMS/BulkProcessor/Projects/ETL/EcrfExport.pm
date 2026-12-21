@@ -129,6 +129,7 @@ use CTSMS::BulkProcessor::Projects::ETL::Ecrf qw(
     get_ecrf_map
     get_horizontal_cols
     get_probandlistentrytag_map
+    get_probandlistentrytag_col_map
     get_probandlistentrytag_colname
 );
 
@@ -158,6 +159,10 @@ use CTSMS::BulkProcessor::Projects::ETL::StatExport qw(
 use CTSMS::BulkProcessor::Projects::ETL::ExportFiles qw(
     get_export_file_value
     publish_export_files
+);
+
+use CTSMS::BulkProcessor::Projects::ETL::Unit qw(
+    get_unit_value
 );
 
 use CTSMS::BulkProcessor::Array qw(array_to_map);
@@ -444,10 +449,10 @@ sub _write_stat_dictionary {
     foreach my $colname (get_proband_columns()) {
         push(@columns,get_fixed_column($colname,((length($date_of_birth_colname) and $colname eq $date_of_birth_colname) ? 'date' : 'string')));
     }
-    foreach my $tag_col (keys %{$context->{listentrytag_map}}) {
-        my $tag = $context->{listentrytag_map}->{$tag_col};
-        $tag = $tag->[-1] if 'ARRAY' eq ref $tag;
-        push(@columns,get_field_column(colname => $tag_col, field => $tag->{field}, title => _get_stat_title($tag)));
+    my $listentrytag_col_map = get_probandlistentrytag_col_map($context->{listentrytag_map});
+    foreach my $colname (keys %$listentrytag_col_map) {
+        my $tag = $listentrytag_col_map->{$colname}->{tag};
+        push(@columns,get_field_column(colname => $colname, field => $tag->{field}, title => _get_stat_title($tag), unit => $listentrytag_col_map->{$colname}->{unit}));
     }
     foreach my $colname (get_probandlistentry_columns()) {
         push(@columns,get_fixed_column($colname,'string'));
@@ -465,6 +470,7 @@ sub _write_stat_dictionary {
             title => _get_stat_title($ecrffield),
             context => \@label_context,
             selection_set_value => $column->{selection_set_value},
+            unit => $column->{unit},
         ));
     }
     return write_dictionary(_get_stat_dictionary_filename(),\@columns,
@@ -531,7 +537,7 @@ sub export_ecrf_data_vertical {
     my $result = _init_ecrf_data_vertical_context($context);
 
     # create tables:
-    $result = CTSMS::BulkProcessor::Projects::ETL::Dao::EcrfDataVertical::create_table($ecrf_data_truncate_table,$context->{ecrffieldmaxselectionsetvaluecount},$context->{listentrytag_map}) if $result;
+    $result = CTSMS::BulkProcessor::Projects::ETL::Dao::EcrfDataVertical::create_table($ecrf_data_truncate_table,$context->{ecrffieldmaxselectionsetvaluecount},get_probandlistentrytag_col_map($context->{listentrytag_map})) if $result;
 
     $result = _export_items($context) if $result;
     undef $context->{db};
@@ -705,9 +711,7 @@ sub _ecrf_data_vertical_items_to_row {
     push(@row,$context->{listentry}->{proband}->{id});
     push(@row,get_proband_columns($context->{listentry}->{proband}));
 
-    foreach my $tag_col (keys %{$context->{listentrytag_map}}) {
-        push(@row, _get_probandlistentrytagvalue_value($context,$tag_col));
-    }
+    push(@row, _get_probandlistentrytagvalue_values($context));
 
     push(@row,get_probandlistentry_columns($context->{listentry}));
 
@@ -764,6 +768,7 @@ sub _ecrf_data_vertical_items_to_row {
     push(@row,$item->{longValue});
     push(@row,$item->{floatValue});
     push(@row,$item->{dateValue} // $item->{timeValue} // $item->{timestampValue});
+    push(@row,get_unit_value($item));
 
     my @selectionSetValues = @{$item->{ecrfField}->{field}->{selectionSetValues} // []};
     foreach my $selectionSetValue (@selectionSetValues) {
@@ -811,7 +816,7 @@ sub export_ecrf_data_horizontal {
 
     # create tables:
     $result = CTSMS::BulkProcessor::Projects::ETL::Dao::EcrfDataHorizontal::create_table(proband_criteria_active() ? 1 : $ecrf_data_truncate_table,
-        [ map { $_->{colname}; } @{$context->{columns}} ],$context->{listentrytag_map}) if $result;
+        [ map { $_->{colname}; } @{$context->{columns}} ],get_probandlistentrytag_col_map($context->{listentrytag_map})) if $result;
     $result = _write_stat_dictionary($context) if $result;
 
     $result = _export_items($context) if $result;
@@ -990,13 +995,12 @@ sub _ecrf_data_horizontal_items_to_row {
     my @row = ();
     push(@row,$context->{listentry}->{proband}->{id});
     push(@row,get_proband_columns($context->{listentry}->{proband}));
-    foreach my $tag_col (keys %{$context->{listentrytag_map}}) {
-        push(@row, _get_probandlistentrytagvalue_value($context,$tag_col));
-    }
+    push(@row, _get_probandlistentrytagvalue_values($context));
 
     push(@row,get_probandlistentry_columns($context->{listentry}));
 
     my %value_map = ();
+    my %unit_map = ();
     foreach my $item (@$items) {
         if ($item->{ecrfField}->{field}->is_select()) {
             if ($col_per_selection_set_value && $item->{ecrfField}->{field}->is_select_many()) {
@@ -1039,11 +1043,12 @@ sub _ecrf_data_horizontal_items_to_row {
                 ecrffield => $item->{ecrfField}, ecrf => $item->{ecrfField}->{ecrf}, visit => $item->{visit}, repeat_index => $item->{repeatIndex}, index => $item->{index},
                 %colname_abbreviation,);
             $value_map{$colname} = ($item->{ecrfField}->{field}->is_file() ? _get_ecrffieldvalue_file_value($context,$item,$colname) : $item->{_value});
+            $unit_map{$colname} = get_unit_value($item);
         }
     }
 
-    foreach my $colname (map { $_->{colname}; } @{$context->{columns}}) {
-        push(@row,(exists $value_map{$colname} ? $value_map{$colname} : undef));
+    foreach my $column (@{$context->{columns}}) {
+        push(@row,($column->{unit} ? $unit_map{$column->{value_colname}} : $value_map{$column->{colname}}));
     }
 
     return \@row;
@@ -1080,6 +1085,15 @@ sub _get_ecrffieldvalue_file_value {
         %colname_abbreviation,) unless defined $colname;
     return get_export_file_value($item,'ecrffieldvalue',$context->{listentry}->{proband}->{id},$colname,
         \&CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::EcrfFieldValue::download_file);
+}
+
+sub _get_probandlistentrytagvalue_values {
+    my ($context) = @_;
+    $context->{listentrytag_col_map} //= get_probandlistentrytag_col_map($context->{listentrytag_map});
+    return map {
+        my $col = $context->{listentrytag_col_map}->{$_};
+        ($col->{unit} ? get_unit_value($context->{tagvalues}->{$col->{tag_col}}) : scalar _get_probandlistentrytagvalue_value($context,$col->{tag_col}));
+    } keys %{$context->{listentrytag_col_map}};
 }
 
 sub _get_probandlistentrytagvalue_value {

@@ -129,6 +129,7 @@ use CTSMS::BulkProcessor::Projects::ETL::Import qw(
     
     valid_excel_to_date
     get_selection_set_value_ids
+    get_unit_id
     is_unknown_value
     
     append_probandalias_criterion
@@ -144,6 +145,10 @@ use CTSMS::BulkProcessor::Projects::ETL::Import qw(
     
     init_context
     get_log_label
+);
+
+use CTSMS::BulkProcessor::Projects::ETL::Unit qw(
+    get_unit_colname
 );
 
 use CTSMS::BulkProcessor::Array qw(array_to_map contains);
@@ -595,7 +600,10 @@ sub _init_horizontal_record {
             _error($context,"no columns mapped") unless scalar @{$context->{columns}};
     
             #not $initialized and
+            my %unit_colnames = map { $_ => 1; } ((map { $_->{unit_colname} // (); } @{$context->{all_columns}}),
+                (map { get_unit_colname($_); } grep { $context->{listentrytag_map}->{$_}->{field}->has_units(); } keys %{$context->{listentrytag_map}}));
             if (my @unknown_colnames = grep { not exists $context->{all_column_map}->{$_}
+                   and not exists $unit_colnames{$_}
                    and not exists $context->{listentrytag_map}->{$_}
                    and not contains($_,[ get_proband_columns() ])
                    and not contains($_,[ get_ecrf_columns() ])
@@ -1336,6 +1344,15 @@ sub _get_ecrffieldvalue_in {
             _warn_or_error($context,"unsupported eCRF field type '$field_type' ($ecrffield->{field}->{name})");
             return (undef,0);
         }
+        if (defined $column->{unit_colname}) {
+            eval {
+                $in{unitId} = get_unit_id($ecrffield->{field},$context->{record}->{$column->{unit_colname}},\%in,$old_value);
+            };
+            if ($@) {
+                _warn_or_error($context,$@);
+                return (undef,0);
+            }
+        }
         return (\%in,1);
     } else {
         _warn_or_error($context,"unknown eCRF field column '$colname'");
@@ -1417,6 +1434,11 @@ sub _get_listentrytagvalue_in {
             $in{floatValue} = ((length($value) and not is_unknown_value($value)) ? sanitize_decimal($value) : undef);
         } else {
             die("unsupported proband list attribute field type '$field_type' ($listentrytag->{field}->{name})");
+        }
+        if ($listentrytag->{field}->has_units()) {
+            my $unit_colname = get_unit_colname($colname);
+            $in{unitId} = get_unit_id($listentrytag->{field},
+                (exists $context->{all_listentrytag_map}->{$unit_colname} ? undef : $context->{record}->{$unit_colname}),\%in,$old_value);
         }
         return \%in;
     } else {

@@ -113,8 +113,10 @@ sub get_field_column {
     # title: its title, context: further label parts (eCRF, visit, ...)
     # selection_set_value: the value of a column per selection set value
     my %params = @_;
-    my ($colname,$field,$title,$context,$selection_set_value) = @params{qw/colname field title context selection_set_value/};
+    # unit: the column of the unit of the values
+    my ($colname,$field,$title,$context,$selection_set_value,$unit) = @params{qw/colname field title context selection_set_value unit/};
     my $label = $title // '';
+    $label .= ': unit' if $unit;
     $label .= ': ' . ($selection_set_value->{name} // $selection_set_value->{value}) if defined $selection_set_value;
     my @context = grep { defined $_ and length($_); } @{$context // []};
     $label .= ' (' . join(', ',@context) . ')' if scalar @context;
@@ -123,7 +125,10 @@ sub get_field_column {
         label => $label,
     };
     my $fieldtype = $field->{fieldType}->{nameL10nKey};
-    if (defined $selection_set_value) {
+    if ($unit) {
+        $column->{type} = $CODED;
+        $column->{codes} = get_selection_codes($field->{units});
+    } elsif (defined $selection_set_value) {
         $column->{type} = $BOOLEAN;
     } elsif ($CHECKBOX eq $fieldtype) {
         $column->{type} = $BOOLEAN;

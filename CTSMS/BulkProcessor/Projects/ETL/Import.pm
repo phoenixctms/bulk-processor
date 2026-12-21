@@ -56,6 +56,7 @@ our @EXPORT_OK = qw(
     
     valid_excel_to_date
     get_selection_set_value_ids
+    get_unit_id
     is_unknown_value
     
     append_probandalias_criterion
@@ -158,6 +159,29 @@ sub is_unknown_value {
     return 0;
 }
 
+
+sub get_unit_id {
+    # the id of the unit given by its value (or name) in the column of the unit.
+    # without it: the saved one, if the value is unchanged, otherwise ctsms uses the only unit of the field or refuses the value
+    my ($field,$unit_value,$in,$old_value) = @_;
+    return undef unless $field->has_units();
+    my $value = $in->{textValue} // $in->{longValue} // $in->{floatValue};
+    return undef unless (defined $value and length($value));
+    $unit_value = trim(mark_utf8($unit_value)) if defined $unit_value;
+    if (defined $unit_value and length($unit_value)) {
+        my @units = @{$field->{units}};
+        my ($unit) = grep { $_->{value} eq $unit_value; } @units;
+        ($unit) = grep { $_->{name} eq $unit_value; } @units unless defined $unit;
+        die("input field '$field->{name}' has no unit '$unit_value'\n") unless defined $unit;
+        return $unit->{id};
+    }
+    if (defined $old_value and $old_value->{id} and $old_value->{unit}) {
+        return $old_value->{unit}->{id} if (defined $in->{textValue} and $in->{textValue} eq ($old_value->{textValue} // ''));
+        return $old_value->{unit}->{id} if (defined $in->{longValue} and defined $old_value->{longValue} and $in->{longValue} == $old_value->{longValue});
+        return $old_value->{unit}->{id} if (defined $in->{floatValue} and defined $old_value->{floatValue} and $in->{floatValue} == $old_value->{floatValue});
+    }
+    return undef;
+}
 
 sub get_selection_set_value_ids {
 

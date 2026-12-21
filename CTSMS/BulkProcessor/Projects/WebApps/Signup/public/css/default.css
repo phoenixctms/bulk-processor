@@ -288,6 +288,21 @@ body {
 	width: inherit !important;
 }
 
+.ctsms-control-unit {
+	width: 110px !important;
+	margin-left: 4px;
+	vertical-align: middle;
+}
+
+.ctsms-control-unit .ui-inputfield {
+	width: inherit !important;
+}
+
+.ctsms-inputfield-unit {
+	margin-left: 4px;
+	vertical-align: middle;
+}
+
 .ctsms-control-integer {
 	width: 133px !important;
 }
