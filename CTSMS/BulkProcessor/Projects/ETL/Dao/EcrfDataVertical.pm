@@ -23,6 +23,10 @@ use CTSMS::BulkProcessor::SqlProcessor qw(
     process_table
 );
 
+use CTSMS::BulkProcessor::Projects::ETL::Unit qw(
+    get_value_unit_fieldname
+);
+
 use CTSMS::BulkProcessor::SqlRecord qw();
 
 require Exporter;
@@ -45,9 +49,6 @@ _set_expected_fieldnames();
 sub _set_expected_fieldnames {
     my ($option_col_count,$listentrytags) = @_;
     $option_col_count //= 0;
-    # a proband list attribute can have the column name already, e.g. by its external id
-    my $value_unit_fieldname = 'value_unit';
-    $value_unit_fieldname = 'ecrf_' . $value_unit_fieldname while exists(($listentrytags // {})->{$value_unit_fieldname});
     my @fieldnames = (
         'proband_id',
         get_proband_columns(), #'alias',
@@ -88,8 +89,8 @@ sub _set_expected_fieldnames {
         'value_integer',
         'value_decimal',
         'value_date',
-        $value_unit_fieldname,
     );
+    push(@fieldnames,get_value_unit_fieldname('ecrf_',@fieldnames));
     foreach my $i (1..$option_col_count) {
         push(@fieldnames,'value_option_' . $i);
     }

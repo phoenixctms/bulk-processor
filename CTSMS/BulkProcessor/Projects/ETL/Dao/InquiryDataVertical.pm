@@ -22,6 +22,10 @@ use CTSMS::BulkProcessor::SqlProcessor qw(
     process_table
 );
 
+use CTSMS::BulkProcessor::Projects::ETL::Unit qw(
+    get_value_unit_fieldname
+);
+
 use CTSMS::BulkProcessor::SqlRecord qw();
 
 require Exporter;
@@ -75,8 +79,8 @@ sub _set_expected_fieldnames {
         'value_integer',
         'value_decimal',
         'value_date',
-        'value_unit',
     );
+    push(@fieldnames,get_value_unit_fieldname('inquiry_',@fieldnames));
     foreach my $i (1..$option_col_count) {
         push(@fieldnames,'value_option_' . $i);
     }

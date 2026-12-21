@@ -9,6 +9,7 @@ our @EXPORT_OK = qw(
     get_unit_colname
     get_unit_value
     append_unit_columns
+    get_value_unit_fieldname
 );
 
 # the unit of the values of an input field with units: the column "<column name of the value>_unit" with the
@@ -26,6 +27,16 @@ sub get_unit_value {
     my ($value) = @_;
     return undef unless (defined $value and defined $value->{id} and defined $value->{unit});
     return $value->{unit}->{value};
+}
+
+sub get_value_unit_fieldname {
+    # the column of the unit in the vertical tables. the other columns can have that name already, e.g. a proband list
+    # attribute by its external id, or a proband column by the settings.
+    my ($prefix,@fieldnames) = @_;
+    my %fieldnames = map { lc($_) => 1; } @fieldnames;
+    my $fieldname = get_unit_colname('value');
+    $fieldname = $prefix . $fieldname while exists $fieldnames{$fieldname};
+    return $fieldname;
 }
 
 sub append_unit_columns {
