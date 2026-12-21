@@ -19,6 +19,9 @@ use CTSMS::BulkProcessor::Projects::ETL::EcrfSettings qw(
 
     $show_page_progress
     $listentrytag_map_mode
+
+    get_proband_columns
+    get_probandlistentry_columns
 );
 #$ecrf_data_listentrytags
 
@@ -41,6 +44,11 @@ use CTSMS::BulkProcessor::Projects::ETL::StatExport qw(
     $sas_name_max_length
 );
 
+use CTSMS::BulkProcessor::Projects::ETL::Unit qw(
+    get_unit_colname
+    append_unit_columns
+);
+
 use CTSMS::BulkProcessor::Array qw(array_to_map itemcount);
 
 require Exporter;
@@ -49,11 +57,18 @@ our @EXPORT_OK = qw(
     get_ecrf_map
     get_horizontal_cols
     get_probandlistentrytag_map
+    get_probandlistentrytag_col_map
     get_probandlistentrytag_colname
     get_section_blank
+    get_fixed_colnames
 );
 
 my $max_colname_length_warn = 64;
+
+sub get_fixed_colnames {
+    # the columns of the proband and the proband list entry
+    return ('proband_id',get_proband_columns(),get_probandlistentry_columns());
+}
 
 sub get_horizontal_cols {
     my ($context,$series_section_maxindex,$repeat_maxindex) = @_;
@@ -147,6 +162,9 @@ sub get_horizontal_cols {
             }
         }
     }
+    @columns = append_unit_columns(\@columns,sub { return shift->{ecrffield}->{field}; },$import,sub { _warn($context,shift); },
+        [ get_fixed_colnames(),map { get_probandlistentrytag_colname($_); } @{_get_probandlistentrytags($context)} ]);
+
     my $max_colname_length = 0;
     my %dupe_map = ();
     foreach my $column (@columns) {
@@ -262,6 +280,34 @@ sub get_probandlistentrytag_colname {
     return $colname;
 }
 
+sub get_probandlistentrytag_col_map {
+    # the columns of the proband list attributes: that of the value, followed by that of its unit, if there are units.
+    # a column of the proband, proband list entry, another attribute or an eCRF field with the name of the unit column is left alone.
+    my ($context) = @_;
+    return $context->{listentrytag_col_map} if defined $context->{listentrytag_col_map};
+    my $listentrytag_map = $context->{listentrytag_map};
+    my %colnames = map { $_ => 1; } (get_fixed_colnames(),map { $_->{colname}; } @{$context->{columns} // []});
+    my %col_map = ();
+    tie(%col_map, 'Tie::IxHash',
+    );
+    foreach my $tag_col (keys %$listentrytag_map) {
+        my $tag = $listentrytag_map->{$tag_col};
+        $tag = $tag->[-1] if 'ARRAY' eq ref $tag;
+        $col_map{$tag_col} = { tag => $tag, tag_col => $tag_col, };
+        if ($tag->{field}->has_units()) {
+            my $unit_colname = get_unit_colname($tag_col);
+            next if exists $listentrytag_map->{$unit_colname};
+            if (exists $colnames{$unit_colname}) {
+                _warn($context,"no column for the unit of $tag_col, there is already a column $unit_colname");
+                next;
+            }
+            $col_map{$unit_colname} = { tag => $tag, tag_col => $tag_col, unit => 1, };
+        }
+    }
+    $context->{listentrytag_col_map} = \%col_map;
+    return $context->{listentrytag_col_map};
+}
+
 sub get_probandlistentrytag_map {
     my ($context) = @_;
 
@@ -277,6 +323,10 @@ sub get_probandlistentrytag_map {
         },undef,$listentrytag_map_mode,\%listentrytag_map);
     foreach my $tag_col (keys %listentrytag_map) {
         _warn($context,"multiple proband list attributes '$tag_col', using $listentrytag_map_mode",getlogger(__PACKAGE__)) if itemcount($tag_col,\@tag_cols) > 1;
+        my $tag = $listentrytag_map{$tag_col};
+        $tag = $tag->[-1] if 'ARRAY' eq ref $tag;
+        _warn($context,"no column for the unit of $tag_col, there is a proband list attribute column " . get_unit_colname($tag_col))
+            if ($tag->{field}->has_units() and exists $listentrytag_map{get_unit_colname($tag_col)});
     }
 
     return \%listentrytag_map;

@@ -117,6 +117,7 @@ use CTSMS::BulkProcessor::Projects::ETL::Ecrf qw(
     get_ecrf_map
     get_horizontal_cols
     get_probandlistentrytag_map
+    get_fixed_colnames
     get_section_blank
 );
 
@@ -129,6 +130,7 @@ use CTSMS::BulkProcessor::Projects::ETL::Import qw(
     
     valid_excel_to_date
     get_selection_set_value_ids
+    get_unit_id
     is_unknown_value
     
     append_probandalias_criterion
@@ -144,6 +146,10 @@ use CTSMS::BulkProcessor::Projects::ETL::Import qw(
     
     init_context
     get_log_label
+);
+
+use CTSMS::BulkProcessor::Projects::ETL::Unit qw(
+    get_unit_colname
 );
 
 use CTSMS::BulkProcessor::Array qw(array_to_map contains);
@@ -385,6 +391,8 @@ sub _init_context {
     ($context->{all_column_map}, $keys, $values) = array_to_map($context->{all_columns},
         sub { my $item = shift; return $item->{colname}; },undef,'first');
     
+    _set_reserved_colnames($context);
+
     $context->{visit_map} = { map { defined $_->{visit} ? ($_->{visit}->{id} => $_->{visit}) : (); } @$values };
 
     return $result;
@@ -551,6 +559,7 @@ sub _init_horizontal_record {
             ($context->{all_column_map}, $keys, $values) = array_to_map($context->{all_columns},
                 sub { my $item = shift; return $item->{colname}; },undef,'first');
             undef $context->{columns};
+            _set_reserved_colnames($context);
         }
             
         unless ($context->{columns}) {
@@ -595,7 +604,10 @@ sub _init_horizontal_record {
             _error($context,"no columns mapped") unless scalar @{$context->{columns}};
     
             #not $initialized and
+            my %unit_colnames = map { $_ => 1; } ((map { $_->{unit_colname} // (); } @{$context->{all_columns}}),
+                (map { get_unit_colname($_); } grep { $context->{listentrytag_map}->{$_}->{field}->has_units(); } keys %{$context->{listentrytag_map}}));
             if (my @unknown_colnames = grep { not exists $context->{all_column_map}->{$_}
+                   and not exists $unit_colnames{$_}
                    and not exists $context->{listentrytag_map}->{$_}
                    and not contains($_,[ get_proband_columns() ])
                    and not contains($_,[ get_ecrf_columns() ])
@@ -616,6 +628,14 @@ sub _init_horizontal_record {
 
     return $initialized;
 
+}
+
+sub _set_reserved_colnames {
+    # never the column of the unit of a proband list attribute, like in the export: the columns of the proband and
+    # proband list entry, of the eCRF fields and of their units. the latter depend on the eCRF, visit and entry of the row.
+    my ($context) = @_;
+    $context->{reserved_colnames} = { map { $_ => 1; } (get_fixed_colnames(),
+        map { ($_->{colname},$_->{unit_colname} // ()); } @{$context->{all_columns}}) };
 }
 
 sub _set_ecrf_values_horizontal {
@@ -697,6 +717,16 @@ sub _set_ecrf_values_horizontal {
 
     return $result;
 
+}
+
+sub _get_cleared_ecrffieldvalue {
+    # the value deleted by _clear_ecrf, the latest version of the audit trail
+    my ($context,$ecrffield,$visit_id,$repeat_index,$index) = @_;
+    my $ecrf_map = ($context->{clear_map} // {})->{$context->{probandlistentry}->{id}} // {};
+    my $section_map = ($ecrf_map->{$ecrffield->{ecrf}->{id}} // {})->{_get_ecrf_entry_key($visit_id,$repeat_index)} // {};
+    my ($value) = sort { $b->{version} <=> $a->{version} or $b->{id} <=> $a->{id}; } grep { $_->{ecrfField}->{id} == $ecrffield->{id} and ($_->{index} // '') eq ($index // ''); }
+        @{$section_map->{$ecrffield->{section} // ''} // []};
+    return $value;
 }
 
 sub _clear_ecrf {
@@ -1336,6 +1366,16 @@ sub _get_ecrffieldvalue_in {
             _warn_or_error($context,"unsupported eCRF field type '$field_type' ($ecrffield->{field}->{name})");
             return (undef,0);
         }
+        if (defined $column->{unit_colname}) {
+            eval {
+                $in{unitId} = get_unit_id($ecrffield->{field},$context->{record}->{$column->{unit_colname}},\%in,
+                    $old_value // _get_cleared_ecrffieldvalue($context,$ecrffield,$visit_id,$repeat_index,$index));
+            };
+            if ($@) {
+                _warn_or_error($context,$@);
+                return (undef,0);
+            }
+        }
         return (\%in,1);
     } else {
         _warn_or_error($context,"unknown eCRF field column '$colname'");
@@ -1417,6 +1457,17 @@ sub _get_listentrytagvalue_in {
             $in{floatValue} = ((length($value) and not is_unknown_value($value)) ? sanitize_decimal($value) : undef);
         } else {
             die("unsupported proband list attribute field type '$field_type' ($listentrytag->{field}->{name})");
+        }
+        if ($listentrytag->{field}->has_units()) {
+            my $unit_colname = get_unit_colname($colname);
+            my $is_field_colname = (exists $context->{all_listentrytag_map}->{$unit_colname} or exists $context->{reserved_colnames}->{$unit_colname});
+            eval {
+                $in{unitId} = get_unit_id($listentrytag->{field},($is_field_colname ? undef : $context->{record}->{$unit_colname}),\%in,$old_value);
+            };
+            if ($@) {
+                _warn_or_error($context,$@);
+                return undef;
+            }
         }
         return \%in;
     } else {

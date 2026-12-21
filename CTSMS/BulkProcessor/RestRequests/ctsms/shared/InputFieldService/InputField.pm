@@ -75,6 +75,7 @@ my $fieldnames = [
     "externalId",
     "fieldType",
     "floatLowerLimit",
+    "floatPrecision",
     "floatPreset",
     "floatUpperLimit",
     "hasImage",
@@ -108,6 +109,7 @@ my $fieldnames = [
     "timestampPreset",
     "title",
     "titleL10nKey",
+    "units",
     "validationErrorMsg",
     "validationErrorMsgL10nKey",
     "version",
@@ -173,6 +175,12 @@ sub transformitem {
             ($item->{$field}, my $ids, my $items) = array_to_map($item->{selectionSetValues},sub { my $item = shift; return $item->{id}; },undef,'last');
         }
     }
+}
+
+sub has_units {
+    # undef without units support in ctsms
+    my $self = shift;
+    return (scalar @{$self->{units} // []} > 0 ? 1 : 0);
 }
 
 sub is_select {

@@ -92,6 +92,7 @@ my $fieldnames = [
     "textValue",
     "timeValue",
     "timestampValue",
+    "unit",
     "version",
     "visit",
 ];

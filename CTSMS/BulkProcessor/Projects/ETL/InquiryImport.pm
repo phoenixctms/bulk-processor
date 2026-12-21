@@ -105,6 +105,7 @@ use CTSMS::BulkProcessor::Projects::ETL::Import qw(
     
     valid_excel_to_date
     get_selection_set_value_ids
+    get_unit_id
     is_unknown_value
     
     append_probandalias_criterion
@@ -373,7 +374,9 @@ sub _init_horizontal_record {
             _error($context,"no columns mapped") unless scalar @{$context->{columns}};
     
             #not $initialized and
+            my %unit_colnames = map { $_ => 1; } map { $_->{unit_colname} // (); } @{$context->{all_columns}};
             if (my @unknown_colnames = grep { not exists $context->{all_column_map}->{$_}
+                   and not exists $unit_colnames{$_}
                    and not contains($_,[ get_proband_columns() ])
                    and $_ ne 'proband_id'
                    ; } @headerrow) {
@@ -427,6 +430,19 @@ sub _set_inquiry_values_horizontal {
 
 }
 
+sub _get_cleared_inquiryvalue {
+    # the value deleted by _clear_inquiries
+    my ($context,$inquiry,$visit_id) = @_;
+    my $category_map = ($context->{clear_map} // {})->{$context->{proband}->{id}} // {};
+    my ($value) = grep { $_->{inquiry}->{id} == $inquiry->{id}; } @{$category_map->{_get_category_key($inquiry->{category},$visit_id)} // []};
+    return $value;
+}
+
+sub _get_category_key {
+    my ($category,$visit_id) = @_;
+    return ($category // '') . (defined $visit_id ? "\0" . $visit_id : '');
+}
+
 sub _clear_inquiries {
 
     my ($context) = @_;
@@ -452,7 +468,7 @@ sub _clear_inquiries {
             my $category = ($column->{inquiry}->{category} // '');
             # the values of a visit are cleared separately:
             my $visit_id = ($column->{visit} ? $column->{visit}->{id} : undef);
-            my $category_key = $category . (defined $visit_id ? "\0" . $visit_id : '');
+            my $category_key = _get_category_key($category,$visit_id);
             unless (exists $category_map->{$category_key}) {
                 my $values;
                 my $category_label = "inquiry category '" . $category . "'" . ($column->{visit} ? " (visit $column->{visit}->{token})" : '');
@@ -724,6 +740,16 @@ sub _get_inquiryvalue_in {
         } else {
             _warn_or_error($context,"unsupported inquiry field type '$field_type' ($inquiry->{field}->{name})");
             return (undef,0);
+        }
+        if (defined $column->{unit_colname}) {
+            eval {
+                $in{unitId} = get_unit_id($inquiry->{field},$context->{record}->{$column->{unit_colname}},\%in,
+                    $old_value // _get_cleared_inquiryvalue($context,$inquiry,$visit_id));
+            };
+            if ($@) {
+                _warn_or_error($context,$@);
+                return (undef,0);
+            }
         }
         return (\%in,1);
     } else {

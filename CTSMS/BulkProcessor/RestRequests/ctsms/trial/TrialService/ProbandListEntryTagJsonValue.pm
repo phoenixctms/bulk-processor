@@ -29,10 +29,12 @@ my $fieldnames = [
     "floatValue",
     "id",
     "inkValues",
+    "inputFieldFloatPrecision",
     "inputFieldId",
     "inputFieldName",
     "inputFieldSelectionSetValues",
     "inputFieldType",
+    "inputFieldUnits",
     "tagId",
     "jsOutputExpression",
     "jsValueExpression",
@@ -43,6 +45,7 @@ my $fieldnames = [
     "textValue",
     "timeValue",
     "timestampValue",
+    "unitId",
     "userTimeZone",
 ];
 

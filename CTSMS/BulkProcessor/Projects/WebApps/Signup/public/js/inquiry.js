@@ -637,7 +637,7 @@ function _createSingleLineText(context,value) {
         "value": (value.textValue != null ? value.textValue : '')
     }).puiinputtext();
 
-    return [ singleLineTextHidden, singleLineText ];
+    return [ singleLineTextHidden, singleLineText ].concat(_createUnit(context,value,value.textValue));
 }
 function _initSingleLineText(context,value,content) {
     var singleLineTextId = value.inquiry.id + '_single_line_text';
@@ -655,6 +655,7 @@ function _initSingleLineText(context,value,content) {
         at: 'left top',
         content: _getTooltipText(context,value)
     });
+    _initUnit(context,value);
 }
 
 function setSingleLineTextVal(inquiryId,text) {
@@ -2033,7 +2034,7 @@ function _createSpinner(context,value) {
         });
     }
 
-    return [ spinnerHidden, spinner ];
+    return [ spinnerHidden, spinner ].concat(_createUnit(context,value,value.longValue));
 }
 function _initSpinner(context,value,content) {
     var spinnerId = value.inquiry.id + '_spinner';
@@ -2065,6 +2066,7 @@ function _initSpinner(context,value,content) {
         at: 'left top',
         content: _getTooltipText(context,value)
     });
+    _initUnit(context,value);
 }
 
 function setSpinnerVal(inquiryId,val) {
@@ -2085,11 +2087,11 @@ function _createDecimal(context,value) {
     var decimalHiddenId = value.inquiry.id + '_decimal_hidden';
     var decimalHidden = $('<input type="hidden" name="' + decimalName + '" id="' + decimalHiddenId + '" value="' + (value.floatValue != null ? value.floatValue : '') + '"' + (!value.inquiry.disabled ? ' disabled' : '') + '/>');
 
-    var decimal = $('<input type="text" class="ctsms-control-float" name="' + decimalName + '" id="' + decimalId + '" value="' + (value.floatValue != null ? value.floatValue : '') + '"/>').puiinputtext({
+    var decimal = $('<input type="text" class="ctsms-control-float" name="' + decimalName + '" id="' + decimalId + '" value="' + _padDecimal(value.floatValue,value.inquiry.field.floatPrecision) + '"/>').puiinputtext({
 
     });
 
-    return [ decimalHidden, decimal ];
+    return [ decimalHidden, decimal ].concat(_createUnit(context,value,value.floatValue));
 }
 function _initDecimal(context,value,content) {
     var decimalId = value.inquiry.id + '_decimal';
@@ -2107,6 +2109,7 @@ function _initDecimal(context,value,content) {
         at: 'left top',
         content: _getTooltipText(context,value)
     });
+    _initUnit(context,value);
 }
 
 function setDecimalVal(inquiryId,val) {
@@ -2118,6 +2121,82 @@ function getDecimalVal(inquiryId) {
     var elem = $('#' + inquiryId + '_decimal');
     return elem.val().replace(/,/,'.');
 
+}
+
+// a value with more decimals than the precision of the field is shown as it is
+function _padDecimal(val,precision) {
+    if (val == null) {
+        return '';
+    }
+    if (precision != null && ('' + val).match(/^-?\d+(\.\d+)?$/)) {
+        var padded = parseFloat(val).toFixed(precision);
+        if (parseFloat(padded) == parseFloat(val)) {
+            return padded;
+        }
+    }
+    return val;
+}
+
+// the unit next to the input: a text if the field has one unit, a dropdown if it has several.
+// field.units is undefined if ctsms does not support units.
+function _hasUnitDropdown(value) {
+    var units = value.inquiry.field.units;
+    return units != null && units.length > 1;
+}
+
+function _createUnit(context,value,enteredValue) {
+    var units = value.inquiry.field.units;
+    if (units == null || units.length == 0) {
+        return [];
+    }
+    if (!_hasUnitDropdown(value)) {
+        return [ $('<span class="ctsms-inputfield-unit"/>').append(document.createTextNode(units[0].name)) ];
+    }
+    var i;
+    var unitId = value.unit != null ? value.unit.id : null;
+    if (unitId == null && (enteredValue == null || ('' + enteredValue).length == 0)) {
+        for (i = 0; i < units.length; i++) {
+            if (units[i].preset) {
+                unitId = units[i].id;
+            }
+        }
+    }
+    var unitName = 'unit_' + value.inquiry.id;
+    var unitHidden = $('<input type="hidden" name="' + unitName + '" id="' + value.inquiry.id + '_unit_hidden" value="' + (unitId != null ? unitId : '') + '"' + (!value.inquiry.disabled ? ' disabled' : '') + '/>');
+    var unitDropdown = $('<select name="' + unitName + '" id="' + value.inquiry.id + '_unit"/>');
+    unitDropdown.append($('<option value=""/>').append(document.createTextNode(context.noSelectionLabel)));
+    for (i = 0; i < units.length; i++) {
+        unitDropdown.append($('<option value="' + units[i].id + '"' + (units[i].id == unitId ? ' selected="selected"' : '') + '/>').append(document.createTextNode(units[i].name)));
+    }
+    return [ unitHidden, unitDropdown ];
+}
+
+function _initUnit(context,value) {
+    if (!_hasUnitDropdown(value)) {
+        return;
+    }
+    var unitDropdown = $('#' + value.inquiry.id + '_unit');
+    unitDropdown.puidropdown({
+        styleClass: 'ctsms-control-unit',
+        change: (!value.inquiry.disabled && value.hasJsVar ? function(event) {
+            FieldCalculation.unitOnChange(value);
+        } : null)
+    });
+    if (value.inquiry.disabled) {
+        unitDropdown.puidropdown('disable');
+    }
+}
+
+function setUnitVal(inquiryId,unitId) {
+    var elem = $('#' + inquiryId + '_unit');
+    if (elem.length > 0) {
+        elem.puidropdown('selectValue', unitId != null ? '' + unitId : '');
+    }
+}
+
+function getUnitVal(inquiryId) {
+    var elem = $('#' + inquiryId + '_unit');
+    return elem.length > 0 ? elem.puidropdown('getSelectedValue') : null;
 }
 
 function _updateInquiryPbar(context) {
@@ -2284,6 +2363,15 @@ function _getTooltipText(context, value) {
     var validationErrorMsg = value.inquiry.field.validationErrorMsg;
     if (validationErrorMsg != null && validationErrorMsg.length > 0) {
         result += ' ' + validationErrorMsg;
+    }
+    if (value.inquiry.field.floatPrecision != null && context.floatPrecisionLabel) {
+        result += ' ' + sprintf(context.floatPrecisionLabel,value.inquiry.field.floatPrecision);
+    }
+    var units = value.inquiry.field.units;
+    for (var i = 0; units != null && i < units.length; i++) {
+        if (units[i].validationErrorMsg != null && units[i].validationErrorMsg.length > 0) {
+            result += ' ' + units[i].name + ': ' + units[i].validationErrorMsg;
+        }
     }
     return result;
 }

@@ -39,6 +39,10 @@ use CTSMS::BulkProcessor::Projects::ETL::StatExport qw(
     $sas_name_max_length
 );
 
+use CTSMS::BulkProcessor::Projects::ETL::Unit qw(
+    append_unit_columns
+);
+
 use CTSMS::BulkProcessor::Array qw(array_to_map);
 
 require Exporter;
@@ -84,6 +88,8 @@ sub get_horizontal_cols {
             }
         }
     }
+
+    @columns = append_unit_columns(\@columns,sub { return shift->{inquiry}->{field}; },$import,sub { _warn($context,shift); });
 
     my $max_colname_length = 0;
     my %dupe_map = ();

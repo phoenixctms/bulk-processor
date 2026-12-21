@@ -126,7 +126,8 @@ my $file_upload_param_prefix = 'fileupload_';
 my $file_thumbnail_width = 320;
 my $file_thumbnail_height = 240;
 my %mime_types_cache = ();
-my $param_value_types = removeduplicates([ map { @{$_}; } values %field_to_param_type_map ]);
+# unit_<inquiry id> is posted along with the value of a field with several units
+my $param_value_types = removeduplicates([ (map { @{$_}; } values %field_to_param_type_map), 'unit' ]);
 # a select matrix posts the radio group of each row as selection_<inquiry id>_<row index>
 my $param_value_types_re = '^(' . join('|',@$param_value_types) . ')_(\\d+)(?:_\\d+)?$';
 $param_value_types_re = qr/$param_value_types_re/;
@@ -214,6 +215,7 @@ Dancer::get('/inquiry',sub {
             selectMatrixVerticalHeadCount => $select_matrix_vertical_head_count,
             noSelectionLabel => Dancer::Plugin::I18N::localize('no_selection_label'),
             requiredLabel => Dancer::Plugin::I18N::localize('required_label'),
+            floatPrecisionLabel => _get_float_precision_label(),
             optionalLabel => Dancer::Plugin::I18N::localize('optional_label'),
             systemTimeLabel => Dancer::Plugin::I18N::localize('system_time_label',$system_timezone),
             inputTimeLabel => Dancer::Plugin::I18N::localize('input_time_label',get_input_timezone($site)),
@@ -661,6 +663,13 @@ sub _get_visit_id {
     return Dancer::session('inquiry_visit_id');
 }
 
+sub _get_float_precision_label {
+    # undef if not translated
+    my $key = 'float_precision_label';
+    my $label = Dancer::Plugin::I18N::localize($key,'%s');
+    return ((defined $label and length($label) > 0 and $label ne $key) ? $label : undef);
+}
+
 sub _get_inquiries_name {
     my $trial = shift;
     my $visit = Dancer::session('inquiry_visit');
@@ -837,10 +846,11 @@ sub _restore_from_session {
         $is_js = 0;
         $input_field_type = $inquiry_value->{inquiry}->{field}->{fieldType}->{type};
     }
+    _restore_unit_from_session($posted_inquiries_map->{$inquiry_id},$inquiry_value,$is_js) if exists $posted_inquiries_map->{$inquiry_id};
     foreach my $type (@{$field_to_param_type_map{$input_field_type}}) {
 
         my $session_value;
-        $session_value = $posted_inquiries_map->{$inquiry_id} if exists $posted_inquiries_map->{$inquiry_id};
+        $session_value = [ grep { 'unit' ne $_->{type}; } @{$posted_inquiries_map->{$inquiry_id}} ] if exists $posted_inquiries_map->{$inquiry_id};
         my $field_name = $type . 'Value';
         my $original_value;
         if (exists $inquiry_value->{$field_name}) {
@@ -921,6 +931,19 @@ sub _restore_from_session {
     }
     return @original_values;
 
+}
+
+sub _restore_unit_from_session {
+    my ($session_values,$inquiry_value,$is_js) = @_;
+    my ($session_value) = grep { 'unit' eq $_->{type}; } @$session_values;
+    return unless defined $session_value;
+    my $units = ($is_js ? $inquiry_value->{inputFieldUnits} : $inquiry_value->{inquiry}->{field}->{units}) // [];
+    my ($unit) = grep { $_->{id} eq ($session_value->{value} // ''); } @$units;
+    if ($is_js) {
+        $inquiry_value->{unitId} = ($unit ? $unit->{id} : undef);
+    } else {
+        $inquiry_value->{unit} = $unit;
+    }
 }
 
 sub _get_saved_value {
@@ -1172,6 +1195,8 @@ sub _get_inquiryvalues_in {
                 $in{$field_name} = sanitize_decimal($session_value->{value});
             } elsif ('long' eq $type) {
                 $in{$field_name} = sanitize_integer($session_value->{value});
+            } elsif ('unit' eq $type) {
+                $in{unitId} = $session_value->{value} if length($session_value->{value} // '');
             } elsif ('ink' eq $type) {
                 ($in{inkValues},$in{selectionValueIds}) = _unpack_inkvalue($session_value->{value},$strokes_id_map);
                 $in{inkValues} = string_to_utf8bytes($in{inkValues});

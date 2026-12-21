@@ -133,6 +133,10 @@ use CTSMS::BulkProcessor::Projects::ETL::ExportFiles qw(
     publish_export_files
 );
 
+use CTSMS::BulkProcessor::Projects::ETL::Unit qw(
+    get_unit_value
+);
+
 use CTSMS::BulkProcessor::Array qw(array_to_map);
 
 use CTSMS::BulkProcessor::Utils qw(booltostring timestampdigits zerofill);
@@ -275,6 +279,7 @@ sub _write_stat_dictionary {
             title => _get_stat_title($inquiry),
             context => \@label_context,
             selection_set_value => $column->{selection_set_value},
+            unit => $column->{unit},
         ));
     }
     return write_dictionary(_get_stat_dictionary_filename(),\@columns,
@@ -477,6 +482,7 @@ sub _inquiry_data_vertical_items_to_row {
     push(@row,$item->{longValue});
     push(@row,$item->{floatValue});
     push(@row,$item->{dateValue} // $item->{timeValue} // $item->{timestampValue});
+    push(@row,get_unit_value($item));
 
     my @selectionSetValues = @{$item->{inquiry}->{field}->{selectionSetValues} // []};
     foreach my $selectionSetValue (@selectionSetValues) {
@@ -641,6 +647,7 @@ sub _inquiry_data_horizontal_items_to_row {
     push(@row,get_proband_columns($context->{proband}));
 
     my %value_map = ();
+    my %unit_map = ();
     foreach my $item (@$items) {
         if ($item->{inquiry}->{field}->is_select()) {
             if ($col_per_selection_set_value && $item->{inquiry}->{field}->is_select_many()) {
@@ -672,11 +679,12 @@ sub _inquiry_data_horizontal_items_to_row {
             my ($colname) = CTSMS::BulkProcessor::RestRequests::ctsms::trial::TrialService::Inquiry::get_colnames(
                 inquiry => $item->{inquiry}, visit => $item->{visit}, %colname_abbreviation,);
             $value_map{$colname} = ($item->{inquiry}->{field}->is_file() ? _get_inquiryvalue_file_value($item,$context->{proband}->{id},$colname) : $item->{_value});
+            $unit_map{$colname} = get_unit_value($item);
         }
     }
 
-    foreach my $colname (map { $_->{colname}; } @{$context->{columns}}) {
-        push(@row,(exists $value_map{$colname} ? $value_map{$colname} : undef));
+    foreach my $column (@{$context->{columns}}) {
+        push(@row,($column->{unit} ? $unit_map{$column->{value_colname}} : $value_map{$column->{colname}}));
     }
 
     return \@row;
