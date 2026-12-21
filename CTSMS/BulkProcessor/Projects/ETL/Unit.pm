@@ -39,7 +39,7 @@ sub append_unit_columns {
         next if ($column->{unit} or not &$get_field_code($column)->has_units());
         my $unit_colname = get_unit_colname($column->{colname});
         if (exists $colnames{$unit_colname}) {
-            &$warn_code("no column for the unit of $column->{colname}, there is a field column $unit_colname") if $warn_code;
+            &$warn_code("no column for the unit of $column->{colname}, there is already a column $unit_colname") if $warn_code;
             next;
         }
         $colnames{$unit_colname} = 1;

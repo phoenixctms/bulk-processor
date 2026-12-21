@@ -19,6 +19,9 @@ use CTSMS::BulkProcessor::Projects::ETL::EcrfSettings qw(
 
     $show_page_progress
     $listentrytag_map_mode
+
+    get_proband_columns
+    get_probandlistentry_columns
 );
 #$ecrf_data_listentrytags
 
@@ -57,9 +60,15 @@ our @EXPORT_OK = qw(
     get_probandlistentrytag_col_map
     get_probandlistentrytag_colname
     get_section_blank
+    get_fixed_colnames
 );
 
 my $max_colname_length_warn = 64;
+
+sub get_fixed_colnames {
+    # the columns of the proband and the proband list entry
+    return ('proband_id',get_proband_columns(),get_probandlistentry_columns());
+}
 
 sub get_horizontal_cols {
     my ($context,$series_section_maxindex,$repeat_maxindex) = @_;
@@ -154,7 +163,7 @@ sub get_horizontal_cols {
         }
     }
     @columns = append_unit_columns(\@columns,sub { return shift->{ecrffield}->{field}; },$import,sub { _warn($context,shift); },
-        [ map { get_probandlistentrytag_colname($_); } @{_get_probandlistentrytags($context)} ]);
+        [ get_fixed_colnames(),map { get_probandlistentrytag_colname($_); } @{_get_probandlistentrytags($context)} ]);
 
     my $max_colname_length = 0;
     my %dupe_map = ();
@@ -273,11 +282,11 @@ sub get_probandlistentrytag_colname {
 
 sub get_probandlistentrytag_col_map {
     # the columns of the proband list attributes: that of the value, followed by that of its unit, if there are units.
-    # an attribute or eCRF field that has the column name of the unit already is left alone.
+    # a column of the proband, proband list entry, another attribute or an eCRF field with the name of the unit column is left alone.
     my ($context) = @_;
     return $context->{listentrytag_col_map} if defined $context->{listentrytag_col_map};
     my $listentrytag_map = $context->{listentrytag_map};
-    my %ecrf_colnames = map { $_->{colname} => 1; } @{$context->{columns} // []};
+    my %colnames = map { $_ => 1; } (get_fixed_colnames(),map { $_->{colname}; } @{$context->{columns} // []});
     my %col_map = ();
     tie(%col_map, 'Tie::IxHash',
     );
@@ -288,8 +297,8 @@ sub get_probandlistentrytag_col_map {
         if ($tag->{field}->has_units()) {
             my $unit_colname = get_unit_colname($tag_col);
             next if exists $listentrytag_map->{$unit_colname};
-            if (exists $ecrf_colnames{$unit_colname}) {
-                _warn($context,"no column for the unit of $tag_col, there is an eCRF field column $unit_colname");
+            if (exists $colnames{$unit_colname}) {
+                _warn($context,"no column for the unit of $tag_col, there is already a column $unit_colname");
                 next;
             }
             $col_map{$unit_colname} = { tag => $tag, tag_col => $tag_col, unit => 1, };
