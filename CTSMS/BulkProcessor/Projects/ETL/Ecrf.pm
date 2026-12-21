@@ -153,7 +153,8 @@ sub get_horizontal_cols {
             }
         }
     }
-    @columns = append_unit_columns(\@columns,sub { return shift->{ecrffield}->{field}; },$import,sub { _warn($context,shift); });
+    @columns = append_unit_columns(\@columns,sub { return shift->{ecrffield}->{field}; },$import,sub { _warn($context,shift); },
+        [ map { get_probandlistentrytag_colname($_); } @{_get_probandlistentrytags($context)} ]);
 
     my $max_colname_length = 0;
     my %dupe_map = ();
@@ -303,6 +304,10 @@ sub get_probandlistentrytag_map {
         },undef,$listentrytag_map_mode,\%listentrytag_map);
     foreach my $tag_col (keys %listentrytag_map) {
         _warn($context,"multiple proband list attributes '$tag_col', using $listentrytag_map_mode",getlogger(__PACKAGE__)) if itemcount($tag_col,\@tag_cols) > 1;
+        my $tag = $listentrytag_map{$tag_col};
+        $tag = $tag->[-1] if 'ARRAY' eq ref $tag;
+        _warn($context,"no column for the unit of $tag_col, there is a proband list attribute column " . get_unit_colname($tag_col))
+            if ($tag->{field}->has_units() and exists $listentrytag_map{get_unit_colname($tag_col)});
     }
 
     return \%listentrytag_map;

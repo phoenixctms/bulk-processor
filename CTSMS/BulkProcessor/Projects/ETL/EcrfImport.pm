@@ -707,6 +707,16 @@ sub _set_ecrf_values_horizontal {
 
 }
 
+sub _get_cleared_ecrffieldvalue {
+    # the value deleted by _clear_ecrf
+    my ($context,$ecrffield,$visit_id,$repeat_index,$index) = @_;
+    my $ecrf_map = ($context->{clear_map} // {})->{$context->{probandlistentry}->{id}} // {};
+    my $section_map = ($ecrf_map->{$ecrffield->{ecrf}->{id}} // {})->{_get_ecrf_entry_key($visit_id,$repeat_index)} // {};
+    my ($value) = grep { $_->{ecrfField}->{id} == $ecrffield->{id} and ($_->{index} // '') eq ($index // ''); }
+        @{$section_map->{$ecrffield->{section} // ''} // []};
+    return $value;
+}
+
 sub _clear_ecrf {
 
     my ($context) = @_;
@@ -1346,7 +1356,8 @@ sub _get_ecrffieldvalue_in {
         }
         if (defined $column->{unit_colname}) {
             eval {
-                $in{unitId} = get_unit_id($ecrffield->{field},$context->{record}->{$column->{unit_colname}},\%in,$old_value);
+                $in{unitId} = get_unit_id($ecrffield->{field},$context->{record}->{$column->{unit_colname}},\%in,
+                    $old_value // _get_cleared_ecrffieldvalue($context,$ecrffield,$visit_id,$repeat_index,$index));
             };
             if ($@) {
                 _warn_or_error($context,$@);

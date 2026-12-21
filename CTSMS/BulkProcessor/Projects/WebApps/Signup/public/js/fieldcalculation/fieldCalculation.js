@@ -2460,6 +2460,11 @@ var FIELD_CALCULATION_OVERRIDE_CALCULATED_VALUES = true;
 						inputFieldVariableMap[inputFieldVariableValue.jsVariableName] = inputFieldVariable;
 					}
 					inputFieldVariable.enteredValue = _cloneJSON(inputFieldVariableValue);
+					var enteredValue = _getInputFieldVariableValue(inputFieldVariable.enteredValue);
+					if (inputFieldVariable.enteredValue.unitId == null && (enteredValue == null || ('' + enteredValue).length == 0)) {
+						// the unit dropdown of an empty input shows the preset unit
+						inputFieldVariable.enteredValue.unitId = _getPresetUnitId(inputFieldVariable.enteredValue);
+					}
 				}
 			}
 			if (FIELD_CALCULATION_DEBUG_LEVEL >= 1) {
@@ -2670,9 +2675,11 @@ var FIELD_CALCULATION_OVERRIDE_CALCULATED_VALUES = true;
 			var presetUnitId = _getPresetUnitId(inputFieldVariable.value);
 			var enteredUnitId = inputFieldVariable.enteredValue.unitId;
 			if (presetUnitId != null && _getInputFieldUnits(inputFieldVariable.value).length > 1 && enteredUnitId != presetUnitId) {
+				// the calculated value as shown, then calculate again: the value expression may depend on $unit
+				inputFieldVariable.enteredValue = _cloneJSON(inputFieldVariable.value);
 				inputFieldVariable.enteredValue.unitId = presetUnitId;
 				if (!settingVariable) {
-					_refreshInputFieldVariables(); // the value expression may depend on $unit
+					_refreshInputFieldVariables();
 				}
 			}
 			inputFieldVariable.enteredValue = _cloneJSON(inputFieldVariable.value);

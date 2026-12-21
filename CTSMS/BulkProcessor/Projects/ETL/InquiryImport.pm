@@ -430,6 +430,19 @@ sub _set_inquiry_values_horizontal {
 
 }
 
+sub _get_cleared_inquiryvalue {
+    # the value deleted by _clear_inquiries
+    my ($context,$inquiry,$visit_id) = @_;
+    my $category_map = ($context->{clear_map} // {})->{$context->{proband}->{id}} // {};
+    my ($value) = grep { $_->{inquiry}->{id} == $inquiry->{id}; } @{$category_map->{_get_category_key($inquiry->{category},$visit_id)} // []};
+    return $value;
+}
+
+sub _get_category_key {
+    my ($category,$visit_id) = @_;
+    return ($category // '') . (defined $visit_id ? "\0" . $visit_id : '');
+}
+
 sub _clear_inquiries {
 
     my ($context) = @_;
@@ -455,7 +468,7 @@ sub _clear_inquiries {
             my $category = ($column->{inquiry}->{category} // '');
             # the values of a visit are cleared separately:
             my $visit_id = ($column->{visit} ? $column->{visit}->{id} : undef);
-            my $category_key = $category . (defined $visit_id ? "\0" . $visit_id : '');
+            my $category_key = _get_category_key($category,$visit_id);
             unless (exists $category_map->{$category_key}) {
                 my $values;
                 my $category_label = "inquiry category '" . $category . "'" . ($column->{visit} ? " (visit $column->{visit}->{token})" : '');
@@ -730,7 +743,8 @@ sub _get_inquiryvalue_in {
         }
         if (defined $column->{unit_colname}) {
             eval {
-                $in{unitId} = get_unit_id($inquiry->{field},$context->{record}->{$column->{unit_colname}},\%in,$old_value);
+                $in{unitId} = get_unit_id($inquiry->{field},$context->{record}->{$column->{unit_colname}},\%in,
+                    $old_value // _get_cleared_inquiryvalue($context,$inquiry,$visit_id));
             };
             if ($@) {
                 _warn_or_error($context,$@);

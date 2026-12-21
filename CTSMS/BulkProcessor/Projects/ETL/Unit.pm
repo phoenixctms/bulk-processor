@@ -30,9 +30,9 @@ sub get_unit_value {
 
 sub append_unit_columns {
     # exports get a column of its own for the unit, next to that of the value. imports read it with the column
-    # of the value. a field that has the column name of the unit already is left alone.
-    my ($columns,$get_field_code,$import,$warn_code) = @_;
-    my %colnames = map { $_->{colname} => 1; } @$columns;
+    # of the value. a field that has the column name of the unit already is left alone, also one of the $reserved_colnames.
+    my ($columns,$get_field_code,$import,$warn_code,$reserved_colnames) = @_;
+    my %colnames = map { $_ => 1; } ((map { $_->{colname}; } @$columns),@{$reserved_colnames // []});
     my @result = ();
     foreach my $column (@$columns) {
         push(@result,$column);
