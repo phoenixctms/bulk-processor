@@ -390,6 +390,9 @@ sub _init_context {
     ($context->{all_column_map}, $keys, $values) = array_to_map($context->{all_columns},
         sub { my $item = shift; return $item->{colname}; },undef,'first');
     
+    # the columns of eCRF fields and their units, never that of the unit of a proband list attribute (like in the export):
+    $context->{ecrf_colnames} = { map { $_ => 1; } map { ($_->{colname},$_->{unit_colname} // ()); } @{$context->{all_columns}} };
+
     $context->{visit_map} = { map { defined $_->{visit} ? ($_->{visit}->{id} => $_->{visit}) : (); } @$values };
 
     return $result;
@@ -1448,8 +1451,14 @@ sub _get_listentrytagvalue_in {
         }
         if ($listentrytag->{field}->has_units()) {
             my $unit_colname = get_unit_colname($colname);
-            $in{unitId} = get_unit_id($listentrytag->{field},
-                (exists $context->{all_listentrytag_map}->{$unit_colname} ? undef : $context->{record}->{$unit_colname}),\%in,$old_value);
+            my $is_field_colname = (exists $context->{all_listentrytag_map}->{$unit_colname} or exists $context->{ecrf_colnames}->{$unit_colname});
+            eval {
+                $in{unitId} = get_unit_id($listentrytag->{field},($is_field_colname ? undef : $context->{record}->{$unit_colname}),\%in,$old_value);
+            };
+            if ($@) {
+                _warn_or_error($context,$@);
+                return undef;
+            }
         }
         return \%in;
     } else {

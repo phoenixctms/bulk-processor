@@ -272,8 +272,12 @@ sub get_probandlistentrytag_colname {
 }
 
 sub get_probandlistentrytag_col_map {
-    # the columns of the proband list attributes: that of the value, followed by that of its unit, if there are units
-    my ($listentrytag_map) = @_;
+    # the columns of the proband list attributes: that of the value, followed by that of its unit, if there are units.
+    # an attribute or eCRF field that has the column name of the unit already is left alone.
+    my ($context) = @_;
+    return $context->{listentrytag_col_map} if defined $context->{listentrytag_col_map};
+    my $listentrytag_map = $context->{listentrytag_map};
+    my %ecrf_colnames = map { $_->{colname} => 1; } @{$context->{columns} // []};
     my %col_map = ();
     tie(%col_map, 'Tie::IxHash',
     );
@@ -283,10 +287,16 @@ sub get_probandlistentrytag_col_map {
         $col_map{$tag_col} = { tag => $tag, tag_col => $tag_col, };
         if ($tag->{field}->has_units()) {
             my $unit_colname = get_unit_colname($tag_col);
-            $col_map{$unit_colname} = { tag => $tag, tag_col => $tag_col, unit => 1, } unless exists $listentrytag_map->{$unit_colname};
+            next if exists $listentrytag_map->{$unit_colname};
+            if (exists $ecrf_colnames{$unit_colname}) {
+                _warn($context,"no column for the unit of $tag_col, there is an eCRF field column $unit_colname");
+                next;
+            }
+            $col_map{$unit_colname} = { tag => $tag, tag_col => $tag_col, unit => 1, };
         }
     }
-    return \%col_map;
+    $context->{listentrytag_col_map} = \%col_map;
+    return $context->{listentrytag_col_map};
 }
 
 sub get_probandlistentrytag_map {
