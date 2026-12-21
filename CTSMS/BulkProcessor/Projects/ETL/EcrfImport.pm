@@ -708,11 +708,11 @@ sub _set_ecrf_values_horizontal {
 }
 
 sub _get_cleared_ecrffieldvalue {
-    # the value deleted by _clear_ecrf
+    # the value deleted by _clear_ecrf, the latest version of the audit trail
     my ($context,$ecrffield,$visit_id,$repeat_index,$index) = @_;
     my $ecrf_map = ($context->{clear_map} // {})->{$context->{probandlistentry}->{id}} // {};
     my $section_map = ($ecrf_map->{$ecrffield->{ecrf}->{id}} // {})->{_get_ecrf_entry_key($visit_id,$repeat_index)} // {};
-    my ($value) = grep { $_->{ecrfField}->{id} == $ecrffield->{id} and ($_->{index} // '') eq ($index // ''); }
+    my ($value) = sort { $b->{version} <=> $a->{version} or $b->{id} <=> $a->{id}; } grep { $_->{ecrfField}->{id} == $ecrffield->{id} and ($_->{index} // '') eq ($index // ''); }
         @{$section_map->{$ecrffield->{section} // ''} // []};
     return $value;
 }
