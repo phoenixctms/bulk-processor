@@ -2675,15 +2675,16 @@ var FIELD_CALCULATION_OVERRIDE_CALCULATED_VALUES = true;
 			var presetUnitId = _getPresetUnitId(inputFieldVariable.value);
 			var enteredUnitId = inputFieldVariable.enteredValue.unitId;
 			if (presetUnitId != null && _getInputFieldUnits(inputFieldVariable.value).length > 1 && enteredUnitId != presetUnitId) {
-				// the calculated value as shown, then calculate again: the value expression may depend on $unit
+				// the calculated value as shown is applied, then calculate again: the value expression may depend on $unit
 				inputFieldVariable.enteredValue = _cloneJSON(inputFieldVariable.value);
 				inputFieldVariable.enteredValue.unitId = presetUnitId;
 				if (!settingVariable) {
 					_refreshInputFieldVariables();
 				}
+			} else {
+				inputFieldVariable.enteredValue = _cloneJSON(inputFieldVariable.value);
+				inputFieldVariable.enteredValue.unitId = presetUnitId != null ? presetUnitId : enteredUnitId;
 			}
-			inputFieldVariable.enteredValue = _cloneJSON(inputFieldVariable.value);
-			inputFieldVariable.enteredValue.unitId = presetUnitId != null ? presetUnitId : enteredUnitId;
 			if (presetUnitId != null) {
 				setUnitVal(inputFieldVariable.value.inquiryId, presetUnitId);
 			}
@@ -2692,7 +2693,7 @@ var FIELD_CALCULATION_OVERRIDE_CALCULATED_VALUES = true;
 				console.log("apply calculated value " + _debugVarName(inputFieldVariable));
 			}
 			_refreshInputFieldVariables(variableName, index);
-			return _getInputFieldVariableValue(inputFieldVariable.value);
+			return _getInputFieldVariableValue(inputFieldVariable.enteredValue);
 		}
 		return null;
 	}
