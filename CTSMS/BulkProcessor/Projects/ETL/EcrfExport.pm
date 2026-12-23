@@ -265,7 +265,7 @@ sub publish_ecrf_data_files {
 sub publish_audit_trail_xls {
 
     my ($upload_files) = @_;
-    my $filename = sprintf($audit_trail_export_xls_filename,timestampdigits(), $CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsextension);
+    my $filename = sprintf($audit_trail_export_xls_filename,timestampdigits(), $CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxextension);
     my $outputfile = $output_path . $filename;
 
 
@@ -281,8 +281,8 @@ sub publish_audit_trail_xls {
     my ($result,$msg) = _run_dbtool(@dbtoolargs);
 
     return (($upload_files ? CTSMS::BulkProcessor::RestRequests::ctsms::shared::FileService::File::upload(_get_file_in($filename,'Excel/'),
-        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsmimetype) : undef),
-        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsmimetype) if $result;
+        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxmimetype) : undef),
+        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxmimetype) if $result;
     return undef;
 
 }
@@ -290,7 +290,7 @@ sub publish_audit_trail_xls {
 sub publish_ecrf_journal_xls {
 
     my ($upload_files) = @_;
-    my $filename = sprintf($ecrf_journal_export_xls_filename,timestampdigits(), $CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsextension);
+    my $filename = sprintf($ecrf_journal_export_xls_filename,timestampdigits(), $CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxextension);
     my $outputfile = $output_path . $filename;
 
 
@@ -306,8 +306,8 @@ sub publish_ecrf_journal_xls {
     my ($result,$msg) = _run_dbtool(@dbtoolargs);
 
     return (($upload_files ? CTSMS::BulkProcessor::RestRequests::ctsms::shared::FileService::File::upload(_get_file_in($filename,'Excel/'),
-        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsmimetype) : undef),
-        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsmimetype) if $result;
+        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxmimetype) : undef),
+        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxmimetype) if $result;
     return undef;
 
 }
@@ -341,7 +341,7 @@ sub publish_proband_list {
 
     my ($log_level,$upload_files) = @_;
     $log_level //= '';
-    my $filename = sprintf($proband_list_filename,(length($log_level) ? lc($log_level) : 'full_subject_list'),timestampdigits(), $CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsextension);
+    my $filename = sprintf($proband_list_filename,(length($log_level) ? lc($log_level) : 'full_subject_list'),timestampdigits(), $CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxextension);
     my $outputfile = $output_path . $filename;
 
 
@@ -360,8 +360,8 @@ sub publish_proband_list {
     my ($result,$msg) = _run_dbtool(@dbtoolargs);
 
     return (($upload_files ? CTSMS::BulkProcessor::RestRequests::ctsms::shared::FileService::File::upload(_get_file_in($filename,''),
-        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsmimetype) : undef),
-        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsmimetype) if $result;
+        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxmimetype) : undef),
+        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxmimetype) if $result;
     return undef;
 
 }
