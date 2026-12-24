@@ -23,6 +23,8 @@ our @EXPORT_OK = qw(
     write_workbook
     $xlsextension
     $xlsmimetype
+    $xlsxextension
+    $xlsxmimetype
 );
 
 our $xlsextension = '.xls';
