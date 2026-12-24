@@ -315,7 +315,7 @@ sub publish_ecrf_journal_xls {
 sub publish_ecrfs_xls {
 
     my ($upload_files) = @_;
-    my $filename = sprintf($ecrfs_export_xls_filename,timestampdigits(), $CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsextension);
+    my $filename = sprintf($ecrfs_export_xls_filename,timestampdigits(), $CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxextension);
     my $outputfile = $output_path . $filename;
 
 
@@ -331,8 +331,8 @@ sub publish_ecrfs_xls {
     my ($result,$msg) = _run_dbtool(@dbtoolargs);
 
     return (($upload_files ? CTSMS::BulkProcessor::RestRequests::ctsms::shared::FileService::File::upload(_get_file_in($filename,'Excel/'),
-        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsmimetype) : undef),
-        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsmimetype) if $result;
+        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxmimetype) : undef),
+        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxmimetype) if $result;
     return undef;
 
 }
