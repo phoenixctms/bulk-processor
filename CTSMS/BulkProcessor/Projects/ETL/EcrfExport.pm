@@ -315,8 +315,9 @@ sub publish_ecrf_journal_xls {
 sub publish_ecrfs_xls {
 
     my ($upload_files) = @_;
-    my $filename = sprintf($ecrfs_export_xls_filename,timestampdigits(), $CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsextension);
+    my $filename = sprintf($ecrfs_export_xls_filename,timestampdigits(), $CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxextension);
     my $outputfile = $output_path . $filename;
+    my $mimetype = $CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsxmimetype;
 
 
     my @dbtoolargs = ($dbtool,
@@ -330,9 +331,19 @@ sub publish_ecrfs_xls {
                            $ecrf_data_trial_id);
     my ($result,$msg) = _run_dbtool(@dbtoolargs);
 
+    #dbtool bundles the spreadsheet with the images of the input fields, if any:
+    unless (-e $outputfile) {
+        my $zipfilename = $filename =~ s/\.[^.]+$/.zip/r;
+        if (-e $output_path . $zipfilename) {
+            $filename = $zipfilename;
+            $outputfile = $output_path . $filename;
+            $mimetype = 'application/zip';
+        }
+    }
+
     return (($upload_files ? CTSMS::BulkProcessor::RestRequests::ctsms::shared::FileService::File::upload(_get_file_in($filename,'Excel/'),
-        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsmimetype) : undef),
-        $outputfile,$filename,$CTSMS::BulkProcessor::Projects::ETL::ExcelExport::xlsmimetype) if $result;
+        $outputfile,$filename,$mimetype) : undef),
+        $outputfile,$filename,$mimetype) if $result;
     return undef;
 
 }
