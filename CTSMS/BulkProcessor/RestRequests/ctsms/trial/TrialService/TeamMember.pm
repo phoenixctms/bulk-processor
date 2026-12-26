@@ -71,9 +71,11 @@ my $fieldnames = [
     "notifyTimelineEvent",
     "resolve",
     "role",
+    "setup",
     "sign",
     "staff",
     "trial",
+    "unblind",
     "verify",
     "version",
 ];
