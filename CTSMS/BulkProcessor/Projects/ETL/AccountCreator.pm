@@ -137,10 +137,13 @@ my @COLUMNS = qw(
     sign
     resolve
     verify
+    unblind
+    setup
 );
 my @ADDRESS_VALUE_COLUMNS = qw(street house_number entrance door_number zip_code city province);
 # team member flags with a column (yes/no; empty: the trial's presets for a new team member, unchanged for an existing one):
-my %TEAM_MEMBER_FLAG_COLUMNS = (sign => 'sign', resolve => 'resolve', verify => 'verify');
+my %TEAM_MEMBER_FLAG_COLUMNS = (sign => 'sign', resolve => 'resolve', verify => 'verify',
+    unblind => 'unblind', setup => 'setup');
 my %YES = map { $_ => 1; } qw(yes y true 1 x ja j);
 my %NO = map { $_ => 1; } qw(no n false 0 nein);
 my @SEXES = qw(MALE FEMALE TRANSGENDER_MALE TRANSGENDER_FEMALE NOT_KNOWN NOT_APPLICABLE);
@@ -795,7 +798,7 @@ sub _staff_in {
 sub _team_member_in {
     my ($out) = @_;
     my %in = (id => $out->{id}, version => $out->{version}, roleId => $out->{role}->{id}, trialId => $out->{trial}->{id}, staffId => $out->{staff}->{id});
-    $in{$_} = _json_bool($out->{$_}) foreach qw(access sign resolve verify ecrfEntry ecrfDesign notifyTimelineEvent notifyEcrfValidatedStatus
+    $in{$_} = _json_bool($out->{$_}) foreach qw(access sign resolve verify unblind setup ecrfEntry ecrfDesign notifyTimelineEvent notifyEcrfValidatedStatus
         notifyEcrfReviewStatus notifyEcrfVerifiedStatus notifyEcrfFieldStatus notifyOther);
     return \%in;
 }
