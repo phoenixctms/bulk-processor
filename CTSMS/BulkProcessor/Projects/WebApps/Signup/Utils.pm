@@ -338,8 +338,8 @@ sub json_response {
     Dancer::content_type('application/json');
     Dancer::headers('Cache-Control', 'no-cache,no-store');
     # Push RestApi JWT with session-extending AJAX. Opt-in always-reissue (rest_api_jwt_reissue_on_ajax);
-    # default: renew near expiry only. Page render + FieldCalculation handleInit always issue_jwt separately.
-    my $rest_api_jwt = $rest_api_jwt_reissue_on_ajax ? issue_jwt() : get_rest_api_jwt();
+    # default: renew only if it could expire before the session, or if the page reports that it was refused. Page render + FieldCalculation handleInit always issue_jwt separately.
+    my $rest_api_jwt = ($rest_api_jwt_reissue_on_ajax or Dancer::request->header('X-Rest-Api-Jwt-Refused')) ? issue_jwt() : get_rest_api_jwt();
     if (defined $rest_api_jwt && length($rest_api_jwt) > 0) {
         Dancer::headers('X-Rest-Api-Jwt', $rest_api_jwt);
     }
@@ -984,7 +984,8 @@ sub get_rest_api_jwt {
     my $key = _get_rest_api_jwt_session_key();
     my $cached = Dancer::session('rest_api_jwt');
     if (defined $cached && 'HASH' eq ref $cached && ($cached->{key} // '') eq $key && defined $cached->{jwt} && length($cached->{jwt}) > 0) {
-        my $skew = get_restapi()->jwt_refresh_skew_secs();
+        # each request restarts the session, so the jwt has to be valid for a whole session from now on:
+        my $skew = get_restapi()->jwt_refresh_skew_secs() + (Dancer::config->{session_expires} // 0);
         return $cached->{jwt} unless jwt_needs_refresh($cached->{jwt}, $skew);
     }
     return issue_jwt();
@@ -992,18 +993,20 @@ sub get_rest_api_jwt {
 
 sub issue_jwt {
     my $key = _get_rest_api_jwt_session_key();
+    my $jwt;
     eval {
-        my $jwt = CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::Login::issue_jwt(
-            Dancer::config->{session_expires},
+        # valid for two sessions, so requests can use it for one before a new one is needed (see get_rest_api_jwt):
+        my $session_expires = Dancer::config->{session_expires};
+        $jwt = CTSMS::BulkProcessor::RestRequests::ctsms::shared::ToolsService::Login::issue_jwt(
+            (defined $session_expires ? 2 * $session_expires : undef),
             get_restapi(),
         );
-        if (defined $jwt && !ref $jwt && length($jwt) > 0) {
-            Dancer::session('rest_api_jwt', { key => $key, jwt => $jwt });
-            return $jwt;
-        }
     };
     if ($@) {
         Dancer::debug('failed to issue rest api jwt: ' . $@);
+    } elsif (defined $jwt && !ref $jwt && length($jwt) > 0) {
+        Dancer::session('rest_api_jwt', { key => $key, jwt => $jwt });
+        return $jwt;
     }
     Dancer::session('rest_api_jwt', undef);
     return undef;

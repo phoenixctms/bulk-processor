@@ -64,6 +64,9 @@ function resetSessionTimers() {
 	}
 }
 
+// set when ctsms refuses the JWT of the page (e.g. revoked): the next request to the signup asks for a new one
+var restApiJwtRefused = false;
+
 function applyRestApiJwtFromResponse(jqXHR) {
 	if (jqXHR == null || typeof jqXHR.getResponseHeader !== 'function') {
 		return;
@@ -72,6 +75,7 @@ function applyRestApiJwtFromResponse(jqXHR) {
 	if (jwt == null || jwt.length === 0) {
 		return;
 	}
+	restApiJwtRefused = false;
 	if (typeof REST_API_JWT !== 'undefined') {
 		REST_API_JWT = jwt;
 	}
@@ -144,6 +148,17 @@ restApiAjaxSettings.beforeSend = function(jqXHR, settings) {
 
 };
 restApiAjaxSettings.complete = null;
+restApiAjaxSettings.statusCode = {
+    401: function() {
+        restApiJwtRefused = true;
+    }
+};
+
+$.ajaxPrefilter(function(options, originalOptions, jqXHR) {
+    if (restApiJwtRefused && !options.crossDomain) {
+        jqXHR.setRequestHeader('X-Rest-Api-Jwt-Refused', '1');
+    }
+});
 
 function getTitleAutoCompleteConfig() {
     return {
