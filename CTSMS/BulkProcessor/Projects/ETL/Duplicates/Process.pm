@@ -255,10 +255,6 @@ sub create_duplicate {
 
             foreach my $record (@$records) {
                 $rownum++;
-                if (CTSMS::BulkProcessor::Projects::ETL::Duplicates::Dao::ProbandDuplicate::countby_probandidduplicateid(undef,$record->{proband_id}) > 0) {
-                    _info($context,"proband id $record->{proband_id} duplicate skipped",1);
-                    next;
-                }
                 my %matches = ();
                 foreach my $match (@{CTSMS::BulkProcessor::Projects::ETL::Duplicates::Dao::ProbandPlainText::findby_lastnamefirstnamedateofbirthprobandid(
                         $record->{last_name},
@@ -277,8 +273,9 @@ sub create_duplicate {
                     $matches{$match->{proband_id}} = $match unless exists $matches{$match->{proband_id}};
                 }
                 my @rows = ();
-                foreach my $duplicate_proband_id (keys %matches) {
-                    push(@rows,[ sort {$a <=> $b} ($record->{proband_id}, $duplicate_proband_id) ]);
+                # each proband gets its own rows, so they do not depend on the order in which the probands are processed:
+                foreach my $duplicate_proband_id (sort {$a <=> $b} keys %matches) {
+                    push(@rows,[ $record->{proband_id}, $duplicate_proband_id ]);
                 }
                 _info($context,(scalar keys %matches) . " duplicates for proband id $record->{proband_id}") if (scalar keys %matches) > 0;
                 if ((scalar @rows) > 0) {
@@ -367,44 +364,44 @@ sub update_proband {
                 $context->{duplicate_group} = \@duplicate_group;
 
                 my $label = "duplicate group - proband ids " . join (', ',@duplicate_group);
-                foreach my $proband_id (@duplicate_group) {
-                    my $category_info;
-                    eval {
-                        $category_info = CTSMS::BulkProcessor::Projects::ETL::Duplicates::Dao::ProbandPlainText::findby_lastnamefirstnamedateofbirthprobandid(
-                            undef,undef,undef,$proband_id)->[0];
-                    };
-                    if ($@ or not $category_info) {
-                        _warn_or_error($context,"$label: cannot find proband id $proband_id: " . $@);
-                    } else {
-                        $context->{original} = $category_info;
-                        my $new_category;
-                        $new_category = $duplicate_proband_category unless contains($category_info->{category},$proband_categories_not_to_update);
-                        $new_category ||= $category_info->{category};
-                        my $category_updated = $new_category ne $category_info->{category};
-                        _info($context,"$label: proband id $context->{original}->{proband_id} category $context->{original}->{category} not changed",1) unless $category_updated;
-                        my ($new_comment,$comment_updated) = _get_proband_comment($context);
-                        if ($category_updated or $comment_updated) {
-                            my $in = { "version" => $category_info->{version},
-                                "categoryId" => $context->{proband_categories}->{$new_category}->{id},
-                                "comment" => $new_comment,
-                            };
-                            my $out;
-                            eval {
-                                if ($dry) {
-                                    $out = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::Proband::get_item($proband_id);
-                                } else {
-                                    $out = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::Proband::update_category($proband_id,$in);
-                                }
-                            };
-                            if ($@) {
-                                _warn($context,"$label: cannot update proband id $proband_id: " . $@);
+                # only the proband itself, the others of the group have a record of their own:
+                my $proband_id = $record->{proband_id};
+                my $category_info;
+                eval {
+                    $category_info = CTSMS::BulkProcessor::Projects::ETL::Duplicates::Dao::ProbandPlainText::findby_lastnamefirstnamedateofbirthprobandid(
+                        undef,undef,undef,$proband_id)->[0];
+                };
+                if ($@ or not $category_info) {
+                    _warn_or_error($context,"$label: cannot find proband id $proband_id: " . $@);
+                } else {
+                    $context->{original} = $category_info;
+                    my $new_category;
+                    $new_category = $duplicate_proband_category unless contains($category_info->{category},$proband_categories_not_to_update);
+                    $new_category ||= $category_info->{category};
+                    my $category_updated = $new_category ne $category_info->{category};
+                    _info($context,"$label: proband id $context->{original}->{proband_id} category $context->{original}->{category} not changed",1) unless $category_updated;
+                    my ($new_comment,$comment_updated) = _get_proband_comment($context);
+                    if ($category_updated or $comment_updated) {
+                        my $in = { "version" => $category_info->{version},
+                            "categoryId" => $context->{proband_categories}->{$new_category}->{id},
+                            "comment" => $new_comment,
+                        };
+                        my $out;
+                        eval {
+                            if ($dry) {
+                                $out = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::Proband::get_item($proband_id);
                             } else {
-                                _info($context,"$label: proband id $proband_id" . ($dry ? ' to be modified' : ' updated'));
-                                $context->{updated_proband_count} += 1;
+                                $out = CTSMS::BulkProcessor::RestRequests::ctsms::proband::ProbandService::Proband::update_category($proband_id,$in);
                             }
+                        };
+                        if ($@) {
+                            _warn($context,"$label: cannot update proband id $proband_id: " . $@);
                         } else {
-                            _info($context,"$label: proband id $proband_id already marked");
+                            _info($context,"$label: proband id $proband_id" . ($dry ? ' to be modified' : ' updated'));
+                            $context->{updated_proband_count} += 1;
                         }
+                    } else {
+                        _info($context,"$label: proband id $proband_id already marked");
                     }
                 }
             }
