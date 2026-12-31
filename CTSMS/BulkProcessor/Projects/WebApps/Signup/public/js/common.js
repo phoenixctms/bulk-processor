@@ -64,6 +64,13 @@ function resetSessionTimers() {
 	}
 }
 
+// the JWT that ctsms refused (e.g. revoked): requests to the signup ask for a new one, until the page has another one
+var refusedRestApiJwt = null;
+
+function getPageRestApiJwt() {
+	return (typeof REST_API_JWT !== 'undefined' && REST_API_JWT != null) ? REST_API_JWT : '';
+}
+
 function applyRestApiJwtFromResponse(jqXHR) {
 	if (jqXHR == null || typeof jqXHR.getResponseHeader !== 'function') {
 		return;
@@ -144,6 +151,17 @@ restApiAjaxSettings.beforeSend = function(jqXHR, settings) {
 
 };
 restApiAjaxSettings.complete = null;
+restApiAjaxSettings.statusCode = {
+    401: function() {
+        refusedRestApiJwt = getPageRestApiJwt();
+    }
+};
+
+$.ajaxPrefilter(function(options, originalOptions, jqXHR) {
+    if (refusedRestApiJwt !== null && refusedRestApiJwt === getPageRestApiJwt() && !options.crossDomain) {
+        jqXHR.setRequestHeader('X-Rest-Api-Jwt-Refused', '1');
+    }
+});
 
 function getTitleAutoCompleteConfig() {
     return {

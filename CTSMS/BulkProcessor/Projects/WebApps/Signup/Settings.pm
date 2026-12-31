@@ -152,7 +152,7 @@ our $content_security_policy = undef;
 
 # When set, every Dancer JSON AJAX response re-issues RestApi JWT (tools/login).
 # FieldCalculation handleInit (inquiry load_all_js_values) and full page render always re-issue regardless.
-# Default off: AJAX renew only near expiry (get_rest_api_jwt).
+# Default off: AJAX renew only if it could expire before the session, or was refused (get_rest_api_jwt).
 our $rest_api_jwt_reissue_on_ajax = 0;
 
 # When true, INTEGER inquiry fields use a text box (like FLOAT/decimal) instead of puispinner.
