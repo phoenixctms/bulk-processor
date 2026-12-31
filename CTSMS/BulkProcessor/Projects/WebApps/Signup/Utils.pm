@@ -967,12 +967,15 @@ sub get_ctsms_baseuri {
 
 # the REST API address for the browser (calculated fields using RestApi): below ctsms_base_uri. ctsmsrestapi_uri is the
 # address for this web app, e.g. http://127.0.0.1:8080/rest, which no other host can reach; only used without ctsms_base_uri.
+# always with the slash at the end: RestApi appends paths like tools/login, as in ctsms.
 sub get_restapi_uri {
     my $uri = _get_configured_ctsms_baseuri();
-    return $uri . $ctsmsrestapi_path if defined $uri;
+    return $uri . $ctsmsrestapi_path . '/' if defined $uri;
     my $api = get_restapi();
+    my $path = $api->path // '';
+    $path .= '/' if $path !~ m!/$!;
     $uri = $api->baseuri;
-    $uri->path_query($api->path // '');
+    $uri->path_query($path);
     return $uri->as_string();
 }
 
