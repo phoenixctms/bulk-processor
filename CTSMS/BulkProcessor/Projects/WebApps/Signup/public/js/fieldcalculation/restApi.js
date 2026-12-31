@@ -152,7 +152,7 @@ var RestApi = RestApi || {};
 				path += '?validity_secs=' + encodeURIComponent(validitySecs);
 			}
 			var req = {};
-			req.url = url + path;
+			req.url = getUrl(path);
 			req.type = 'POST';
 			req.dataType = 'json';
 			req.async = false;
@@ -183,9 +183,14 @@ var RestApi = RestApi || {};
 		};
 	}
 
+	// the address ends with a slash: one in front of the path would double it, which ctsms does not find
+	function getUrl(path) {
+		return (url != null ? url : '') + ('' + path).replace(/^\/+/, '');
+	}
+
 	function createRequest(method, path, usernameOrJwt, password) {
 		var jqueryRequest = {};
-		jqueryRequest.url = url + path;
+		jqueryRequest.url = getUrl(path);
 		jqueryRequest.type = method;
 		if (password !== undefined) {
 			if (usernameOrJwt != null && usernameOrJwt.length > 0) {
