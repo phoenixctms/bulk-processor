@@ -269,7 +269,8 @@ sub create_duplicate {
                         $record->{first_name},
                     )}) {
                     next if $match->{proband_id} == $record->{proband_id};
-                    next unless ($match->{data_of_birth} =~ /^00/ or $record->{data_of_birth} =~ /^00/);
+                    # a year below 100 (e.g. 0001) stands for an unknown date of birth, it matches any other:
+                    next unless ($match->{date_of_birth} =~ /^00/ or $record->{date_of_birth} =~ /^00/);
                     $matches{$match->{proband_id}} = $match unless exists $matches{$match->{proband_id}};
                 }
                 my @rows = ();
